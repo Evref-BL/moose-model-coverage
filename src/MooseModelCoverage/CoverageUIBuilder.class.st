@@ -33,7 +33,6 @@ CoverageUIBuilder class >> withAnalyzer: aCodeCoverageAnalyzer [
 { #category : 'accessing' }
 CoverageUIBuilder >> analyzer: aCodeCoverageAnalyzer [
 	analyzer := aCodeCoverageAnalyzer.
-	Transcript show: 'analyzer: set analyzer: ', analyzer printString; cr.
 	self initializePresenters.
 ]
 
