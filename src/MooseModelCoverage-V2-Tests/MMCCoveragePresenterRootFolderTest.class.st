@@ -319,27 +319,28 @@ MMCCoveragePresenterRootFolderTest >> testButtonHelpShowsTheCurrentRootFolder [
 
 { #category : 'tests - window and layout' }
 MMCCoveragePresenterRootFolderTest >> testButtonIsAtTheTopRightOfTheWholeModelLineInARealWindow [
-	"Real window (1300@700): the button is visible, inside the window, on the same line as the 'Whole model' check box, on its right, aligned with the right edge of the left column (the tree panel)."
+	"Real window (1300@760): the button is visible, inside the window, on the same line as the 'Whole model' check box, on its right, aligned with the right edge of the left column (the tree panel). The base dimensions are designed for the reference fonts, so the fonts are pinned to them (the width of the button depends on the font of the image)."
 
 	| presenter |
 	self buildRelativeFixture.
-	presenter := self newWindowPresenter.
-	self withOpenWindowOf: presenter do: [ :window |
-			| button toggle tree windowBounds |
-			button := self boundsOf: (self buttonOf: presenter).
-			toggle := self boundsOf: presenter wholeModelTogglePresenter.
-			tree := self boundsOf: presenter treePresenter.
-			windowBounds := (self buttonOf: presenter) adapter widget window
-				                bounds.
-			self assert: (self buttonOf: presenter) adapter widget visible.
-			self assert: (windowBounds containsRect: button).
-			self assert: button width > 10.
-			self assert: button left > toggle left.
-			self assert: button center x > toggle center x.
-			self assert:
-				(button center y between: toggle top and: toggle bottom).
-			self assert: (button right - tree right) abs <= 24.
-			self assert: button bottom <= tree top ]
+	MMCTestReferenceFonts pinnedDuring: [
+			presenter := self newWindowPresenter.
+			self withOpenWindowOf: presenter do: [ :window |
+					| button toggle tree windowBounds |
+					button := self boundsOf: (self buttonOf: presenter).
+					toggle := self boundsOf: presenter wholeModelTogglePresenter.
+					tree := self boundsOf: presenter treePresenter.
+					windowBounds := (self buttonOf: presenter) adapter widget window
+						                bounds.
+					self assert: (self buttonOf: presenter) adapter widget visible.
+					self assert: (windowBounds containsRect: button).
+					self assert: button width > 10.
+					self assert: button left > toggle left.
+					self assert: button center x > toggle center x.
+					self assert:
+						(button center y between: toggle top and: toggle bottom).
+					self assert: (button right - tree right) abs <= 24.
+					self assert: button bottom <= tree top ] ]
 ]
 
 { #category : 'tests - button' }
@@ -965,12 +966,12 @@ MMCCoveragePresenterRootFolderTest >> testSeveralSuccessiveChanges [
 
 { #category : 'tests - window and layout' }
 MMCCoveragePresenterRootFolderTest >> testTreeAndFileListKeepTheirHeightsAtInitialExtentInARealWindow [
-	"Non regression of the dimensions at 1300@700 (the new button must not steal the room): tree at least 200 px, file list at least 100 px, before and after setRootFolder:."
+	"Non regression of the dimensions at 1300@760 (the new button must not steal the room): tree at least 200 px, file list at least 100 px, before and after setRootFolder:."
 
 	| presenter |
 	self buildRelativeFixture.
 	presenter := self newWindowPresenter.
-	self assert: presenter initialExtent equals: 1300 @ 700.
+	self assert: presenter initialExtent equals: 1300 @ 760.
 	self withOpenWindowOf: presenter do: [ :window |
 			self assert: (self boundsOf: presenter treePresenter) height >= 200.
 			self assert:

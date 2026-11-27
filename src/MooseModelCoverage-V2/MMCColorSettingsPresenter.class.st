@@ -254,19 +254,24 @@ MMCColorSettingsPresenter >> defaultLayout [
 		  add: (SpBoxLayout newLeftToRight
 				   spacing: 4;
 				   add: filterField;
-				   add: showAllButton width: 40;
-				   add: showNoneButton width: 50;
+				   add: showAllButton
+				   width: (MMCFontMetrics buttonWidthFor: 'All' minimum: 40);
+				   add: showNoneButton
+				   width: (MMCFontMetrics buttonWidthFor: 'None' minimum: 50);
 				   yourself)
-			  expand: false;
+		  expand: false;
 		  add: typeTable;
 		  add: messageLabel expand: false;
 		  add: (SpBoxLayout newLeftToRight
 				   spacing: 4;
-				   add: previewPresenter width: 48;
-				   add: hexField width: 100;
-				   add: pickButton width: 70;
+				   add: previewPresenter width: (MMCFontMetrics scaled: 48);
+				   add: hexField width: (MMCFontMetrics scaled: 100);
+				   add: pickButton width: (MMCFontMetrics
+						    buttonWidthFor:
+							    'Pick' , (String with: (Character value: 16r2026))
+						    minimum: 70);
 				   yourself)
-		  height: 30;
+		  height: (MMCFontMetrics scaled: 30);
 		  add: (SpBoxLayout newLeftToRight
 				   spacing: 4;
 				   add: resetTypeButton;
@@ -416,7 +421,7 @@ MMCColorSettingsPresenter >> hideAllDisplayed [
 { #category : 'initialization' }
 MMCColorSettingsPresenter >> initialExtent [
 
-	^ 560 @ 420
+	^ MMCFontMetrics scaledExtent: 560 @ 420
 ]
 
 { #category : 'initialization' }
@@ -443,7 +448,7 @@ MMCColorSettingsPresenter >> initializePresenters [
 		addColumn: (SpImageTableColumn new
 				 title: 'Color';
 				 evaluated: [ :typeName | self swatchFormFor: typeName ];
-				 width: 40;
+				 width: (MMCFontMetrics scaled: 40);
 				 yourself);
 		addColumn: (SpStringTableColumn new
 				 title: 'Type';
@@ -453,7 +458,7 @@ MMCColorSettingsPresenter >> initializePresenters [
 				 title: 'Entities';
 				 evaluated: [ :typeName |
 					 (counts at: typeName ifAbsent: [ 0 ]) asString ];
-				 width: 80;
+				 width: (MMCFontMetrics scaled: 80);
 				 yourself);
 		addColumn: (SpCheckBoxTableColumn new
 				 title: 'Show';
@@ -461,7 +466,7 @@ MMCColorSettingsPresenter >> initializePresenters [
 				 onActivation: [ :typeName | self setType: typeName shown: true ];
 				 onDeactivation: [ :typeName | self setType: typeName shown: false ];
 				 beNotExpandable;
-				 width: 50;
+				 width: (MMCFontMetrics scaled: 50);
 				 yourself);
 		addColumn: (SpStringTableColumn new
 				 title: 'Color source';
@@ -469,7 +474,7 @@ MMCColorSettingsPresenter >> initializePresenters [
 						 (self isCustom: typeName)
 							 ifTrue: [ 'custom' ]
 							 ifFalse: [ 'auto' ] ];
-				 width: 80;
+				 width: (MMCFontMetrics scaled: 80);
 				 yourself).
 	typeTable whenSelectionChangedDo: [ :selection |
 		self typeSelected: selection selectedItem ].

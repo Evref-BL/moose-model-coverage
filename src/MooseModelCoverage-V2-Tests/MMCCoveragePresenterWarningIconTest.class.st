@@ -385,12 +385,18 @@ MMCCoveragePresenterWarningIconTest >> testWarningIconForEntityWithoutSourceAnch
 
 { #category : 'tests' }
 MMCCoveragePresenterWarningIconTest >> testWarningIconIsSmall [
-	"Small icon consistent with the row height (16x16 expected, see the class comment)."
+	"Small icon consistent with the row height (16x16 expected, see the class comment). The theme icons are scaled by the display scale factor of the World (1.4 on a scaled screen gives 22x22): the upper bound of 20 px is scaled the same way."
 
-	| icon |
+	| icon maximum |
 	icon := self iconFor: (self entity: 'Orphan').
-	self assert: (icon width between: 8 and: 20).
-	self assert: (icon height between: 8 and: 20)
+	maximum := (20
+	            *
+	            (World
+		             ifNil: [ 1 ]
+		             ifNotNil: [ :world | world displayScaleFactor ]))
+		           ceiling.
+	self assert: (icon width between: 8 and: maximum).
+	self assert: (icon height between: 8 and: maximum)
 ]
 
 { #category : 'tests' }

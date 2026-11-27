@@ -30,6 +30,49 @@ MMCCoveragePresenterTreeWidthTest >> addClassNamed: aName from: start to: end [
 ]
 
 { #category : 'helpers' }
+MMCCoveragePresenterTreeWidthTest >> checkLongestLabelFitsInTheTreeAtInitialExtent [
+	"Open a window at the initialExtent and check, in #covered then in whole model mode, that the longest label fits in the tree table, then that no window stays open."
+
+	| presenter window windowsBefore table |
+	windowsBefore := World submorphs count: [ :each |
+		                 each isSystemWindow ].
+	presenter := self newPresenter.
+	self assert: self longName size equals: 39.
+	[
+		window := presenter open.
+		window window extent: presenter initialExtent.
+		#( #covered #all ) do: [ :filter |
+				| waited |
+				presenter treeFilter: filter.
+				waited := 0.
+				[ waited < 1500 ] whileTrue: [
+						(Delay forMilliseconds: 100) wait.
+						World doOneCycle.
+						waited := waited + 100 ].
+				table := presenter treePresenter adapter widget.
+				self assert: window window extent equals: presenter initialExtent.
+				self
+					assert:
+						(self neededWidthOfLongestLabelIn: presenter table: table)
+						<= table bounds width
+					description: 'the longest label ('
+						,
+						(self neededWidthOfLongestLabelIn: presenter table: table)
+							printString
+						,
+						' px with icon and scroll bar) does not fit in the tree table ('
+						, table bounds width printString , ' px) in mode ' , filter ] ]
+		ensure: [
+				window ifNotNil: [
+						[ window close ]
+							on: Error
+							do: [ :e | e return ] ] ].
+	self
+		assert: (World submorphs count: [ :each | each isSystemWindow ])
+		equals: windowsBefore
+]
+
+{ #category : 'helpers' }
 MMCCoveragePresenterTreeWidthTest >> longName [
 	"A class name of exactly 39 characters."
 
@@ -86,46 +129,11 @@ MMCCoveragePresenterTreeWidthTest >> tearDown [
 
 { #category : 'tests' }
 MMCCoveragePresenterTreeWidthTest >> testLongestLabelFitsInTheTreeAtInitialExtent [
-	"Real window (skipped without World), given the initialExtent (1300@700) even when the World is narrower: the label 'Class ' + the 39 characters name, + 20 (icon) + 20 (scroll bar) must fit in the width of the tree table, in #covered mode then in whole model mode."
+	"Real window (skipped without World), given the initialExtent (1300@760) even when the World is narrower: the label 'Class ' + the 39 characters name, + 20 (icon) + 20 (scroll bar) must fit in the width of the tree table, in #covered mode then in whole model mode. The base dimensions are designed for the reference fonts, so the fonts are pinned to them (the width of a label depends on the font of the image)."
 
-	| presenter window windowsBefore table |
 	World ifNil: [ self skip: 'no world' ].
-	windowsBefore := World submorphs count: [ :each |
-		                 each isSystemWindow ].
-	presenter := self newPresenter.
-	self assert: self longName size equals: 39.
-	[
-		window := presenter open.
-		window window extent: presenter initialExtent.
-		#( #covered #all ) do: [ :filter |
-				| waited |
-				presenter treeFilter: filter.
-				waited := 0.
-				[ waited < 1500 ] whileTrue: [
-						(Delay forMilliseconds: 100) wait.
-						World doOneCycle.
-						waited := waited + 100 ].
-				table := presenter treePresenter adapter widget.
-				self assert: window window extent equals: presenter initialExtent.
-				self
-					assert:
-						(self neededWidthOfLongestLabelIn: presenter table: table)
-						<= table bounds width
-					description: 'the longest label ('
-						,
-						(self neededWidthOfLongestLabelIn: presenter table: table)
-							printString
-						,
-						' px with icon and scroll bar) does not fit in the tree table ('
-						, table bounds width printString , ' px) in mode ' , filter ] ]
-		ensure: [
-				window ifNotNil: [
-						[ window close ]
-							on: Error
-							do: [ :e | e return ] ] ].
-	self
-		assert: (World submorphs count: [ :each | each isSystemWindow ])
-		equals: windowsBefore
+	MMCTestReferenceFonts pinnedDuring: [
+		self checkLongestLabelFitsInTheTreeAtInitialExtent ]
 ]
 
 { #category : 'tests' }
@@ -140,7 +148,7 @@ MMCCoveragePresenterTreeWidthTest >> testOtherRatiosOfTheLayoutKeepTheMainSpaceT
 	self assert: text >= 0.4.
 	self assert: text > left.
 	self assert: text > right.
-	self assert: self newPresenter initialExtent equals: 1300 @ 700
+	self assert: self newPresenter initialExtent equals: 1300 @ 760
 ]
 
 { #category : 'tests' }

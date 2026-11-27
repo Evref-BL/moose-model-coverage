@@ -953,11 +953,11 @@ MMCCoveragePresenterColorsTest >> testSixTitlesAreStillVisibleWithTheColorsButto
 
 { #category : 'tests - real window' }
 MMCCoveragePresenterColorsTest >> testTreeAndFileListKeepTheirHeightsWithTheColorsButtonInARealWindow [
-	"At 1300@700 the second button must not steal the room: tree at least 200 px, file list at least 100 px."
+	"At 1300@760 the second button must not steal the room: tree at least 200 px, file list at least 100 px."
 
 	| presenter |
 	presenter := presenters add: MMCCoveragePresenter newMultiFileExample.
-	self assert: presenter initialExtent equals: 1300 @ 700.
+	self assert: presenter initialExtent equals: 1300 @ 760.
 	self withOpenWindowOf: presenter do: [ :window |
 			self assert: (self boundsOf: presenter treePresenter) height >= 200.
 			self assert:
@@ -1075,7 +1075,7 @@ MMCCoveragePresenterColorsTest >> waitUpTo: someMilliseconds until: aBlock [
 
 { #category : 'helpers - window' }
 MMCCoveragePresenterColorsTest >> withOpenWindowOf: aPresenter do: aBlock [
-	"Skipped without World. Open aPresenter at its initialExtent (1300@700), wait for the tree rows and for the layout to be stable, evaluate aBlock with the window presenter, then always close the window and the color settings window (if any) and check that the number of windows is the same as before."
+	"Skipped without World. Open aPresenter at its initialExtent (1300@760), wait for the tree rows and for the layout to be stable, evaluate aBlock with the window presenter, then always close the window and the color settings window (if any) and check that the number of windows is the same as before."
 
 	| window windowsBefore previous |
 	World ifNil: [ self skip: 'no world' ].
