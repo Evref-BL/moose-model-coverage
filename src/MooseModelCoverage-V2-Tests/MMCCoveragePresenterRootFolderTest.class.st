@@ -159,6 +159,16 @@ MMCCoveragePresenterRootFolderTest >> chooseOn: aPresenter [
 ]
 
 { #category : 'helpers' }
+MMCCoveragePresenterRootFolderTest >> expectedInitialExtent [
+	"The base extent 1300@760 scaled by the font factor, each side bounded to 95 % of the world extent (independent of the code of MMCFontMetrics>>scaledExtent:, so a screen smaller than the base extent gives a smaller expected extent)."
+
+	| scaled limit |
+	scaled := 1300 @ 760 * MMCFontMetrics factor.
+	limit := World extent * 0.95.
+	^ (scaled x min: limit x) rounded @ (scaled y min: limit y) rounded
+]
+
+{ #category : 'helpers' }
 MMCCoveragePresenterRootFolderTest >> fileItemsOf: aPresenter [
 	"Files of the leaves of the file tree, flattened in the order of the tree (folders first, then alphabetical)."
 
@@ -966,12 +976,14 @@ MMCCoveragePresenterRootFolderTest >> testSeveralSuccessiveChanges [
 
 { #category : 'tests - window and layout' }
 MMCCoveragePresenterRootFolderTest >> testTreeAndFileListKeepTheirHeightsAtInitialExtentInARealWindow [
-	"Non regression of the dimensions at 1300@760 (the new button must not steal the room): tree at least 200 px, file list at least 100 px, before and after setRootFolder:."
+	"Non regression of the dimensions at 1300@760 (the new button must not steal the room): tree at least 200 px, file list at least 100 px, before and after setRootFolder:. The initial extent is the base 1300@760 scaled by the font factor and bounded to 95 % of the world, so the expected extent is computed the same way from the current screen (see expectedInitialExtent): the test does not depend on the size of the screen."
 
 	| presenter |
 	self buildRelativeFixture.
 	presenter := self newWindowPresenter.
-	self assert: presenter initialExtent equals: 1300 @ 760.
+	self
+		assert: presenter initialExtent
+		equals: self expectedInitialExtent.
 	self withOpenWindowOf: presenter do: [ :window |
 			self assert: (self boundsOf: presenter treePresenter) height >= 200.
 			self assert:

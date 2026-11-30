@@ -92,6 +92,13 @@ MMCCoveragePresenterPanelTitlesTest >> buildFixture [
 ]
 
 { #category : 'helpers' }
+MMCCoveragePresenterPanelTitlesTest >> designExtent [
+	"The base extent 1300@760 scaled by the font factor, NOT bounded to the screen: the layout ratios are checked at the design size whatever the size of the World."
+
+	^ (1300 @ 760 * MMCFontMetrics factor) rounded
+]
+
+{ #category : 'helpers' }
 MMCCoveragePresenterPanelTitlesTest >> expectedTitles [
 
 	^ #( 'Summary' 'Files' 'Model' 'Source text' 'Uncovered zones'
@@ -313,14 +320,14 @@ MMCCoveragePresenterPanelTitlesTest >> testSummaryTextIsEntirelyInsideTheInnerAr
 
 { #category : 'tests - real window' }
 MMCCoveragePresenterPanelTitlesTest >> testTextAndTreeKeepTheirUsefulWidthAtInitialExtent [
-	"Non regression of the layout ratios once the titles are added (real window given the initialExtent 1300@760): the text keeps at least 40 % of the width and is the widest panel; the tree table keeps between 22 % and 32 % of the width (slider 0.26 minus the borders, 39 characters label fit, see MMCCoveragePresenterTreeWidthTest); the right column is not squeezed under 15 %."
+	"Non regression of the layout ratios once the titles are added (real window at the design extent 1300@760, whatever the size of the World): the text keeps at least 40 % of the width and is the widest panel; the tree table keeps between 22 % and 32 % of the width (slider 0.26 minus the borders, 39 characters label fit, see MMCCoveragePresenterTreeWidthTest); the right column is not squeezed under 15 %."
 
 	| presenter |
 	presenter := self newPresenter.
 	self withOpenWindowOf: presenter do: [ :windowMorph |
 			| width text tree right |
 			width := windowMorph bounds width.
-			self assert: width equals: presenter initialExtent x.
+			self assert: width equals: self designExtent x.
 			text := presenter textPresenter adapter widget bounds width.
 			tree := presenter treePresenter adapter widget bounds width.
 			right := presenter uncoveredListPresenter adapter widget bounds
@@ -348,15 +355,13 @@ MMCCoveragePresenterPanelTitlesTest >> testTextAndTreeKeepTheirUsefulWidthAtInit
 
 { #category : 'tests - real window' }
 MMCCoveragePresenterPanelTitlesTest >> testTitlesDoNotShrinkTheFileListAndTheTreeAtInitialExtent [
-	"Real window at initialExtent (1300@760): the titles must not take the height of the file list (at least 100 px, today 150) nor of the tree (at least 200 px)."
+	"Real window at the design extent (1300@760, whatever the size of the World): the titles must not take the height of the file list (at least 100 px, today 150) nor of the tree (at least 200 px)."
 
 	| presenter |
 	presenter := self newPresenter.
 	self withOpenWindowOf: presenter do: [ :windowMorph |
 			| list tree |
-			self
-				assert: windowMorph bounds height
-				equals: presenter initialExtent y.
+			self assert: windowMorph bounds height equals: self designExtent y.
 			list := presenter fileListPresenter adapter widget bounds height.
 			tree := presenter treePresenter adapter widget bounds height.
 			self
@@ -466,7 +471,7 @@ MMCCoveragePresenterPanelTitlesTest >> withOpenWindowOf: aPresenter do: aBlock [
 
 { #category : 'helpers' }
 MMCCoveragePresenterPanelTitlesTest >> withOpenWindowOf: aPresenter expectingRows: rowsExpected do: aBlock [
-	"Skipped without World. Open aPresenter, give the window the initialExtent (1300@760, even when the World is narrower), wait for the rows of the tree when rowsExpected (not for a presenter without model, whose tree is empty), then for the layout to be stable (the bounds of the main panels unchanged between two steps, then 1 s more), evaluate aBlock with the window morph, then always close the window and check that the number of windows is the same as before."
+	"Skipped without World. Open aPresenter, give the window the design extent (designExtent, 1300@760 at the reference fonts, even when the World is narrower), wait for the rows of the tree when rowsExpected (not for a presenter without model, whose tree is empty), then for the layout to be stable (the bounds of the main panels unchanged between two steps, then 1 s more), evaluate aBlock with the window morph, then always close the window and check that the number of windows is the same as before."
 
 	| window windowsBefore previous |
 	World ifNil: [ self skip: 'no world' ].
@@ -474,7 +479,7 @@ MMCCoveragePresenterPanelTitlesTest >> withOpenWindowOf: aPresenter expectingRow
 		                 each isSystemWindow ].
 	[
 		window := aPresenter open.
-		window adapter widget extent: aPresenter initialExtent.
+		window adapter widget extent: self designExtent.
 		rowsExpected ifTrue: [
 				self
 					assert: (self waitUpTo: 3000 until: [

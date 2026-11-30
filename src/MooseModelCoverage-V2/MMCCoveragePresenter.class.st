@@ -1839,7 +1839,7 @@ MMCCoveragePresenter >> refreshFileButtons [
 
 { #category : 'file navigation' }
 MMCCoveragePresenter >> refreshFileLabels [
-	"Bring the file selector up to date after a change that leaves the structure of the tree as it is (a coverage computed): the labels are evaluated again and the selection follows the current file, but the roots are not rebuilt, so the scroll position of the tree is kept. When the selection has to move (navigation), the tree is scrolled only if the current file is not fully visible."
+	"Bring the file selector up to date after a change that leaves the structure of the tree as it is (a coverage computed): the labels are evaluated again and the selection follows the current file, but the roots are not rebuilt, so the scroll position of the tree is kept. The summary is shown again (its total coverage may have changed). When the selection has to move (navigation), the tree is scrolled only if the current file is not fully visible."
 
 	| node |
 	fileListPresenter hasAdapter ifTrue: [
@@ -1851,6 +1851,7 @@ MMCCoveragePresenter >> refreshFileLabels [
 				fileListPresenter hasAdapter ifTrue: [
 					fileListPresenter adapter widget ensureVisibleFirstSelection ] ].
 	self refreshFilesSummary.
+	self refreshSummary.
 	self refreshFileButtons.
 	self refreshRootFolderButton.
 	self refreshColorsButton.
@@ -1912,6 +1913,18 @@ MMCCoveragePresenter >> refreshRootFolderButton [
 		'Root folder: ' , ((model notNil and: [ model rootFolder notNil ])
 			 ifTrue: [ self rootFolderText ]
 			 ifFalse: [ '(none)' ])
+]
+
+{ #category : 'details' }
+MMCCoveragePresenter >> refreshSummary [
+	"Show the summary again in the label and in the display (a coverage was computed for another file, the total changed)."
+
+	| summary |
+	fileCoverage ifNil: [ ^ self ].
+	summary := self summaryText.
+	summaryPresenter ifNotNil: [ summaryPresenter label: summary ].
+	summaryDisplayPresenter ifNotNil: [
+		summaryDisplayPresenter text: summary ]
 ]
 
 { #category : 'tree' }
@@ -2202,17 +2215,22 @@ MMCCoveragePresenter >> summaryPresenter [
 
 { #category : 'details' }
 MMCCoveragePresenter >> summaryText [
-	"Answer the one-line summary. Unreadable file: 'Unreadable file: ...'. Otherwise
-	'Covered C/N characters (P %) | significant S/T (Q %) | U uncovered zone(s) | I ignored anchor(s) | O anchor(s) in other files'
-	with percentages on one decimal, and 'n/a' instead of 'Q %' when there is no significant character. ' | H type(s) hidden' is added only when some types are hidden."
+	"Answer the summary. Unreadable file: 'Unreadable file: ...'. Otherwise
+	'Total coverage P % (K/N files) (uncomplete or complete) | Covered C/N characters (P %) | significant S/T (Q %) | U uncovered zone(s) | I ignored anchor(s) | O anchor(s) in other files'
+	with percentages on one decimal, and 'n/a' instead of 'Q %' when there is no significant character. The total coverage (see totalCoverageText) is omitted without inventory. ' | H type(s) hidden' is added only when some types are hidden."
 
-	| significant |
+	| significant total |
 	fileCoverage isReadable ifFalse: [ ^ self unreadableSummaryText ].
 	significant := fileCoverage significantPercentage
 		               ifNil: [ 'n/a' ]
 		               ifNotNil: [ :percentage |
 		               (self formatPercentage: percentage) , ' %' ].
+	total := self totalCoverageText.
 	^ String streamContents: [ :stream |
+			  total isEmpty ifFalse: [
+					  stream
+						  nextPutAll: total;
+						  nextPutAll: ' | ' ].
 			  stream
 				  nextPutAll: 'Covered ';
 				  print: fileCoverage coveredSet size;
@@ -2407,6 +2425,30 @@ MMCCoveragePresenter >> toggleChanged: aBoolean [
 	self treeFilter: (aBoolean
 			 ifTrue: [ #all ]
 			 ifFalse: [ #covered ])
+]
+
+{ #category : 'details' }
+MMCCoveragePresenter >> totalCoverageText [
+	"Answer 'Total coverage P % (K/N files) (complete)' or '... (uncomplete)', aggregated in characters over the files already computed (the cache is only read, no computation is triggered). P is '?' when no character is measured. Empty without inventory."
+
+	| summary |
+	modelFiles ifNil: [ ^ '' ].
+	summary := modelFiles globalSummary.
+	^ String streamContents: [ :stream |
+			  stream
+				  nextPutAll: 'Total coverage ';
+				  nextPutAll: (summary coveredPercentage
+						   ifNil: [ '?' ]
+						   ifNotNil: [ :percentage |
+							   (self formatPercentage: percentage) , ' %' ]);
+				  nextPutAll: ' (';
+				  print: summary fileCount;
+				  nextPut: $/;
+				  print: modelFiles fileCount;
+				  nextPutAll: ' files) ';
+				  nextPutAll: (modelFiles isComplete
+						   ifTrue: [ '(complete)' ]
+						   ifFalse: [ '(uncomplete)' ]) ]
 ]
 
 { #category : 'tree' }

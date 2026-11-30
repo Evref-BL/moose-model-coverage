@@ -354,6 +354,101 @@ MMCModelFilesCoverageTest >> testInvalidateKeepsInventory [
 	self assert: (files entitiesIn: files files first) size equals: 1
 ]
 
+{ #category : 'tests - total coverage' }
+MMCModelFilesCoverageTest >> testIsCompleteDoesNotComputeAnyCoverage [
+	"Asking isComplete leaves the cache untouched."
+
+	| files |
+	self writeText: 'abcdef' to: 'a.txt'.
+	self writeText: 'abcd' to: 'b.txt'.
+	self
+		classNamed: 'A'
+		on: 'a.txt'
+		from: 1
+		to: 3.
+	self
+		classNamed: 'B'
+		on: 'b.txt'
+		from: 1
+		to: 4.
+	files := self modelFiles.
+	files isComplete.
+	self assert: files globalSummary fileCount equals: 0.
+	self assert: (files summaryFor: (self fileNamed: 'a.txt')) isNil.
+	self assert: (files summaryFor: (self fileNamed: 'b.txt')) isNil
+]
+
+{ #category : 'tests - total coverage' }
+MMCModelFilesCoverageTest >> testIsCompleteIsFalseAgainAfterInvalidate [
+
+	| files |
+	self writeText: 'abcdef' to: 'a.txt'.
+	self writeText: 'abcd' to: 'b.txt'.
+	self
+		classNamed: 'A'
+		on: 'a.txt'
+		from: 1
+		to: 3.
+	self
+		classNamed: 'B'
+		on: 'b.txt'
+		from: 1
+		to: 4.
+	files := self modelFiles.
+	files computeAll.
+	self assert: files isComplete.
+	files invalidate.
+	self deny: files isComplete.
+	files computeAll.
+	self assert: files isComplete
+]
+
+{ #category : 'tests - total coverage' }
+MMCModelFilesCoverageTest >> testIsCompleteIsTrueOnlyWhenEveryCoverageOfTheInventoryIsCached [
+	"isComplete only reads the cache: false until the last file is computed, true once all are."
+
+	| files |
+	self writeText: 'abcdef' to: 'a.txt'.
+	self writeText: 'abcd' to: 'b.txt'.
+	self writeText: 'zzzzzz' to: 'c.txt'.
+	self
+		classNamed: 'A'
+		on: 'a.txt'
+		from: 1
+		to: 3.
+	self
+		classNamed: 'B'
+		on: 'b.txt'
+		from: 1
+		to: 4.
+	self
+		classNamed: 'C'
+		on: 'c.txt'
+		from: 1
+		to: 6.
+	files := self modelFiles.
+	self assert: files fileCount equals: 3.
+	self deny: files isComplete.
+	files coverageFor: (self fileNamed: 'a.txt').
+	self deny: files isComplete.
+	files coverageFor: (self fileNamed: 'b.txt').
+	self deny: files isComplete.
+	files coverageFor: (self fileNamed: 'c.txt').
+	self assert: files isComplete
+]
+
+{ #category : 'tests - total coverage' }
+MMCModelFilesCoverageTest >> testIsCompleteWithoutAnyFileInTheInventoryIsTrue [
+	"No file anchored: nothing is left to compute, whatever the cache (documented behavior)."
+
+	| files |
+	files := self modelFiles.
+	self assert: files fileCount equals: 0.
+	self assert: files isComplete.
+	files invalidate.
+	self assert: files isComplete
+]
+
 { #category : 'tests' }
 MMCModelFilesCoverageTest >> testMultiByteFileIsMeasuredInCharacters [
 	"a, e acute, euro, grinning face (outside BMP), z: 5 characters, 11 bytes. Positions 2-4 are 3 characters."

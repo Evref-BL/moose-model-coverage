@@ -106,6 +106,16 @@ MMCCoveragePresenterColorsTest >> colorsOfTypeNamed: aTypeName in: aPresenter [
 					   ifFalse: [ nil ] ]) reject: #isNil
 ]
 
+{ #category : 'helpers' }
+MMCCoveragePresenterColorsTest >> expectedInitialExtent [
+	"The base extent 1300@760 scaled by the font factor, each side bounded to 95 % of the world extent (independent of the code of MMCFontMetrics>>scaledExtent:, so a small screen gives a smaller expected extent)."
+
+	| scaled limit |
+	scaled := 1300 @ 760 * MMCFontMetrics factor.
+	limit := World extent * 0.95.
+	^ (scaled x min: limit x) rounded @ (scaled y min: limit y) rounded
+]
+
 { #category : 'fixture' }
 MMCCoveragePresenterColorsTest >> fileNamed: aBaseName of: aPresenter [
 
@@ -953,11 +963,13 @@ MMCCoveragePresenterColorsTest >> testSixTitlesAreStillVisibleWithTheColorsButto
 
 { #category : 'tests - real window' }
 MMCCoveragePresenterColorsTest >> testTreeAndFileListKeepTheirHeightsWithTheColorsButtonInARealWindow [
-	"At 1300@760 the second button must not steal the room: tree at least 200 px, file list at least 100 px."
+	"At 1300@760 the second button must not steal the room: tree at least 200 px, file list at least 100 px. The initial extent is bounded to 95 % of the world, so the expected extent is computed from the current screen (see expectedInitialExtent)."
 
 	| presenter |
 	presenter := presenters add: MMCCoveragePresenter newMultiFileExample.
-	self assert: presenter initialExtent equals: 1300 @ 760.
+	self
+		assert: presenter initialExtent
+		equals: self expectedInitialExtent.
 	self withOpenWindowOf: presenter do: [ :window |
 			self assert: (self boundsOf: presenter treePresenter) height >= 200.
 			self assert:
