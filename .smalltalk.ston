@@ -4,6 +4,8 @@ SmalltalkCISpec {
 			#baseline : 'MooseModelCoverage',
 			#directory : 'src',
 			#load : [ 'all' ],
+			#onConflict : #useIncoming,
+			#onUpgrade : #useIncoming,
 			#platforms : [ #pharo ]
 		}
 	],
