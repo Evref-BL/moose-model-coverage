@@ -130,14 +130,14 @@ Pour les lancer, ouvrir le TestRunner de Pharo et sélectionner les packages `Mo
 
 ## Intégration continue
 
-Un workflow GitHub Actions (`.github/workflows/test.yml`) lance les tests avec [smalltalkCI](https://github.com/hpi-swa/smalltalkCI) sur chaque pull request, sur chaque push sur `master` et à la demande (`workflow_dispatch`). Il utilise une image Moose 13 (`Moose64-13.0`) et charge la baseline `MooseModelCoverage` (groupe `all`, donc code et tests) selon `.smalltalk.ston`.
+Un workflow GitHub Actions (`.github/workflows/test.yml`) lance les tests avec [smalltalkCI](https://github.com/hpi-swa/smalltalkCI) sur chaque pull request, sur chaque push sur `master` et à la demande (`workflow_dispatch`). Il utilise une image Moose 13 (`Moose64-13`) et charge la baseline `MooseModelCoverage` (groupe `all`, donc code et tests) selon `.smalltalk.ston`.
 
 Les tests d'interface (les classes `MMCCoveragePresenter*Test` et `MMCColorSettingsPresenterTest`) sont **exclus** en CI : ils ouvrent de vraies fenêtres Spec/Morphic, dépendent de la taille de l'écran et des polices, et peuvent échouer ou geler sans affichage. Ils restent à lancer à la main dans le TestRunner d'une image Pharo. La liste des exclusions se trouve dans `.smalltalk.ston` (`#exclude`).
 
 Pour relancer la CI en local (smalltalkCI installé, depuis la racine du dépôt) :
 
 ```bash
-smalltalkci -s Moose64-13.0
+smalltalkci -s Moose64-13
 ```
 
 ## Contenu du dépôt
