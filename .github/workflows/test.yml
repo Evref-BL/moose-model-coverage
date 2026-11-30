@@ -1,0 +1,44 @@
+name: Tests
+
+# Valide les tests a chaque pull request et a chaque push sur master.
+# Les tests d'interface (classes *Presenter*Test, listees dans .smalltalk.ston)
+# sont exclus : ils ouvrent de vraies fenetres Spec/Morphic dependantes de la
+# taille de l'ecran, du monde et des polices, et peuvent echouer ou geler en CI
+# headless. Seuls les tests de logique sont executes.
+on:
+  pull_request:
+  push:
+    branches: [ master ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests (${{ matrix.smalltalk }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # Image Moose 13 (Pharo 13) : la baseline detecte Moose deja charge
+        # (isMooseLoaded) et ne le recharge donc pas.
+        smalltalk: [ Moose64-13.0 ]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hpi-swa/setup-smalltalkCI@v1
+        with:
+          smalltalk-version: ${{ matrix.smalltalk }}
+      - name: Lancer les tests
+        run: smalltalkci -s ${{ matrix.smalltalk }}
+        shell: bash
+        timeout-minutes: 30
+      - name: Publier le rapport de tests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapport-tests-${{ matrix.smalltalk }}
+          path: _builds/
+          if-no-files-found: ignore
