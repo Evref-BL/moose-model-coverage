@@ -10,40 +10,38 @@ SmalltalkCISpec {
 		}
 	],
 	#testing : {
-		#include : {
-			#packages : [
-				'MooseModelCoverage-Tests',
-				'MooseModelCoverage-V2-Tests'
-			]
-		},
-		#exclude : {
-			#classes : [
-				#MMCColorSettingsPresenterTest,
-				#MMCCoveragePresenterColorsTest,
-				#MMCCoveragePresenterCompactFolderTest,
-				#MMCCoveragePresenterDecoratorIntervalTest,
-				#MMCCoveragePresenterEmphasisTest,
-				#MMCCoveragePresenterFileSwitchTest,
-				#MMCCoveragePresenterFileTreeScrollTest,
-				#MMCCoveragePresenterFileTreeTest,
-				#MMCCoveragePresenterFilesTest,
-				#MMCCoveragePresenterHiddenTypesTest,
-				#MMCCoveragePresenterInspectTest,
-				#MMCCoveragePresenterMultiFileExampleTest,
-				#MMCCoveragePresenterNativeCommandTest,
-				#MMCCoveragePresenterOpenFileTest,
-				#MMCCoveragePresenterPanelTitlesTest,
-				#MMCCoveragePresenterRootFolderTest,
-				#MMCCoveragePresenterStaleSelectionTest,
-				#MMCCoveragePresenterSyncTest,
-				#MMCCoveragePresenterTest,
-				#MMCCoveragePresenterTextMenuTest,
-				#MMCCoveragePresenterTotalCoverageTest,
-				#MMCCoveragePresenterTreeTest,
-				#MMCCoveragePresenterTreeWidthTest,
-				#MMCCoveragePresenterWarningIconTest
-			]
-		},
+		#classes : [
+			#CodeCoverageAnalyzerTest,
+			#MMCAnchorReaderHiddenTypesTest,
+			#MMCAnchorReaderMultipleAnchorTest,
+			#MMCAnchorReaderTest,
+			#MMCAnchorReaderUtf16Test,
+			#MMCColorPaletteBackgroundTest,
+			#MMCColorPaletteCacheTest,
+			#MMCColorPaletteSchemeTest,
+			#MMCColorPaletteTest,
+			#MMCColorSchemeRegistryTest,
+			#MMCColorSchemeTest,
+			#MMCColorSchemeVisibilityTest,
+			#MMCCoverageIntegrationTest,
+			#MMCFileCoverageEdgeCasesTest,
+			#MMCFileCoverageTest,
+			#MMCFileMatcherTest,
+			#MMCFileTreeNodeTest,
+			#MMCHiddenTypesCoverageTest,
+			#MMCHighlightPlanTest,
+			#MMCIntervalSetTest,
+			#MMCModelFilesCoverageTest,
+			#MMCModelFilesHiddenTypesTest,
+			#MMCModelFilesTest,
+			#MMCModelFilesTypeCountsTest,
+			#MMCModelNavigatorHiddenTypesTest,
+			#MMCModelNavigatorRobustnessTest,
+			#MMCModelNavigatorSourceAnchorTest,
+			#MMCModelNavigatorTest,
+			#MMCTypeNameTest,
+			#MMCUncoveredRegionTest
+		],
 		#failOnZeroTests : true,
 		#defaultTimeout : 60
 	}
