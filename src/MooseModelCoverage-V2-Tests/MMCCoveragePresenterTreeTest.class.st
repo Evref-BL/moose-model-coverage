@@ -256,11 +256,18 @@ MMCCoveragePresenterTreeTest >> testClickingTheToggleTogglesTheFilter [
 
 { #category : 'tests' }
 MMCCoveragePresenterTreeTest >> testExistingSubPresentersAreStillInTheLayout [
+	"The text presenter now lives in the Flat page of the notebook of the Source text panel: the notebook is in the layout and its Flat page provides the very same text presenter. The other three presenters are directly in the layout."
 
-	| presenter |
+	| presenter flatPage |
 	presenter := self newPresenter.
+	self assert:
+		(presenter presenters includes: presenter notebookPresenter).
+	flatPage := presenter notebookPresenter pages detect: [ :each |
+		            each title = 'Flat' ].
+	self
+		assert: flatPage presenterProvider value
+		identicalTo: presenter textPresenter.
 	{
-		presenter textPresenter.
 		presenter uncoveredListPresenter.
 		presenter detailsPresenter.
 		presenter summaryDisplayPresenter } do: [ :each |

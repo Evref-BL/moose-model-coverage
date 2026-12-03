@@ -79,7 +79,10 @@ Class {
 		'colorsButton',
 		'colorSettingsOpener',
 		'colorSettingsWindow',
-		'summaryDisplayPresenter'
+		'summaryDisplayPresenter',
+		'layersPresenter',
+		'notebookPresenter',
+		'layersKey'
 	],
 	#category : 'MooseModelCoverage-V2',
 	#package : 'MooseModelCoverage-V2'
@@ -767,6 +770,20 @@ MMCCoveragePresenter >> buildNavigator [
 	navigator filter: treeFilter
 ]
 
+{ #category : 'layers' }
+MMCCoveragePresenter >> buildNotebook [
+	"The source panel is a notebook: the flat text (the same textPresenter) and the layered view."
+
+	layersPresenter := self instantiate: MMCLayersPresenter.
+	layersPresenter onSelect: [ :entity | self layerClicked: entity ].
+	notebookPresenter := self newNotebook.
+	notebookPresenter addPageTitle: 'Flat' provider: [ textPresenter ].
+	notebookPresenter
+		addPageTitle: 'Layers'
+		provider: [ layersPresenter ].
+	notebookPresenter selectPageIndex: 1
+]
+
 { #category : 'updating' }
 MMCCoveragePresenter >> buildPalette [
 	"Build the palette on the types of the whole model (stable colors from a file to another) when an inventory exists, united with those of the current file for safety; else on the types of the current file. The color scheme is injected."
@@ -915,6 +932,7 @@ MMCCoveragePresenter >> connectPresenters [
 	"Wire the events: the decorations when the text widget is built, the cursor when the window is displayed, the tree selection (once), the table selection, the whole model check box, the file tree and the file filter."
 
 	textPresenter whenBuiltDo: [ self textWidgetBuilt ].
+	notebookPresenter whenSelectedPageChangedDo: [ :page | self refreshLayers ].
 	self whenDisplayDo: [
 		self subscribeToCursor.
 		self expandFileTree ].
@@ -997,7 +1015,7 @@ MMCCoveragePresenter >> defaultLayout [
 				   first: self treeColumnLayout;
 				   second: (SpPanedLayout newLeftToRight
 						    positionOfSlider: 0.64;
-						    first: (self titled: 'Source text' around: textPresenter);
+						    first: (self titled: 'Source text' around: notebookPresenter);
 						    second: (SpBoxLayout newTopToBottom
 								     add:
 									     (self
@@ -1349,6 +1367,13 @@ MMCCoveragePresenter >> globalSummaryText [
 							   (self formatPercentage: percentage) , '%' ]) ]
 ]
 
+{ #category : 'layers' }
+MMCCoveragePresenter >> heatColorForDepth: aDepth [
+	"From yellow (depth 1) to red (depth 6 and more)."
+
+	^ Color h: 60 - ((aDepth - 1 min: 5) * 12) s: 0.85 v: 0.95
+]
+
 { #category : 'tree' }
 MMCCoveragePresenter >> hiddenTypeCount [
 	"Answer the number of hidden types applied to the coverages (0 without file inventory)."
@@ -1406,7 +1431,8 @@ MMCCoveragePresenter >> initializePresenters [
 	self refreshTree.
 	self buildDerivedState.
 	self fillWidgets.
-	self buildFileWidgets
+	self buildFileWidgets.
+	self buildNotebook
 ]
 
 { #category : 'initialization' }
@@ -1454,6 +1480,13 @@ MMCCoveragePresenter >> isEchoOfTreeSelection: anInterval [
 		  region interval = anInterval ]
 ]
 
+{ #category : 'layers' }
+MMCCoveragePresenter >> isLayersTabSelected [
+
+	^ notebookPresenter notNil and: [
+		  notebookPresenter selectedPageIndex = 2 ]
+]
+
 { #category : 'accessing' }
 MMCCoveragePresenter >> isSynchronizing [
 	"Answer true while a programmatic synchronisation tree <-> text is running."
@@ -1483,6 +1516,22 @@ MMCCoveragePresenter >> labelForUncoveredRegion: aRegion [
 	^ lines , ' - ' , aRegion size printString , ' chars - ' , preview
 ]
 
+{ #category : 'layers' }
+MMCCoveragePresenter >> layerClicked: anEntity [
+	"A region of the layered view was clicked: select its entity in the tree like the other synchronisation paths, and apply its emphasis."
+
+	self synchronizingDo: [
+			self selectEntityInTree: anEntity.
+			detailsPresenter text: (self detailsTextFor: anEntity) ].
+	self refreshEmphasis
+]
+
+{ #category : 'layers' }
+MMCCoveragePresenter >> layerTypeNameOf: anEntity [
+
+	^ anEntity ifNotNil: [ MMCTypeName ofClass: anEntity class ]
+]
+
 { #category : 'details' }
 MMCCoveragePresenter >> layeredSummaryText [
 	"Answer the layered coverage text: the line of the model ('Layered coverage: ... (K/N files, complete|uncomplete)', only without inventory omitted) then, on a second line, the one of the current file ('Current file: ...') when it is readable. Aggregated over the files already computed (nothing is computed here). Empty when there is neither inventory nor readable file."
@@ -1501,6 +1550,12 @@ MMCCoveragePresenter >> layeredSummaryText [
 			  lines
 				  do: [ :each | stream nextPutAll: each ]
 				  separatedBy: [ stream lf ] ]
+]
+
+{ #category : 'layers' }
+MMCCoveragePresenter >> layersPresenter [
+
+	^ layersPresenter
 ]
 
 { #category : 'root folder' }
@@ -1644,6 +1699,12 @@ MMCCoveragePresenter >> nextUncoveredFileCandidate [
 				 (modelFiles coverageFor: file) uncoveredRegions isNotEmpty ])
 				ifTrue: [ ^ file ] ].
 	^ nil
+]
+
+{ #category : 'layers' }
+MMCCoveragePresenter >> notebookPresenter [
+
+	^ notebookPresenter
 ]
 
 { #category : 'colors' }
@@ -1820,6 +1881,31 @@ MMCCoveragePresenter >> realignTreeSelectionOn: anEntity [
 	self refreshEmphasis
 ]
 
+{ #category : 'layers' }
+MMCCoveragePresenter >> rebuildLayers [
+	"Compute the geometry of the current file and give it, with its legend, to the layers presenter."
+
+	| geometry |
+	fileCoverage isReadable ifFalse: [
+			layersPresenter showGeometry: nil.
+			^ self ].
+	geometry := MMCLayerGeometry
+		            for: fileCoverage
+		            lineHeight: MMCFontMetrics lineHeight
+		            bandWidth: (MMCFontMetrics scaled: 28).
+	geometry
+		fitHeight: layersPresenter viewportHeight;
+		colorBlock: [ :region :row |
+				palette
+					colorForType: (self layerTypeNameOf: region entity)
+					depth: row - 1 ];
+		heatColorBlock: [ :depth | self heatColorForDepth: depth ].
+	layersPresenter layerMorph typeNameBlock: [ :entity |
+		self layerTypeNameOf: entity ].
+	layersPresenter showGeometry: geometry.
+	self updateLayersLegendFor: geometry
+]
+
 { #category : 'colors' }
 MMCCoveragePresenter >> refreshColorsButton [
 	"Enable the button with an inventory (the types come from it) and explain it in its help."
@@ -1921,7 +2007,26 @@ MMCCoveragePresenter >> refreshHighlights [
 
 	self clearDecorators.
 	self buildDecorators.
-	self applyDecorators
+	self applyDecorators.
+	self refreshLayers
+]
+
+{ #category : 'layers' }
+MMCCoveragePresenter >> refreshLayers [
+	"Update the layered view, only when its tab is selected (nothing is computed otherwise). The geometry is rebuilt only when the file or the palette changed since the last time; the emphasis and the metrics are always refreshed (cheap)."
+
+	(self isLayersTabSelected and: [
+		 fileCoverage notNil and: [ plan notNil ] ]) ifFalse: [ ^ self ].
+	(layersKey notNil and: [
+		 layersKey first == fileCoverage and: [ layersKey second == palette ] ])
+		ifFalse: [
+				self rebuildLayers.
+				layersKey := {
+					             fileCoverage.
+					             palette } ].
+	layersPresenter layerMorph dimmedAlpha: self dimmedAlpha.
+	layersPresenter emphasizedEntity: self emphasizedEntityToApply.
+	layersPresenter metricsText: self layeredSummaryText
 ]
 
 { #category : 'root folder' }
@@ -2030,6 +2135,18 @@ MMCCoveragePresenter >> selectEntityInTree: anEntity [
 	self selectPathOf: anEntity.
 	(anEntity notNil and: [ self selectedEntityInTree ~~ anEntity ])
 		ifTrue: [ self selectPathOf: anEntity ]
+]
+
+{ #category : 'layers' }
+MMCCoveragePresenter >> selectFlatTab [
+
+	notebookPresenter selectPageIndex: 1
+]
+
+{ #category : 'layers' }
+MMCCoveragePresenter >> selectLayersTab [
+
+	notebookPresenter selectPageIndex: 2
 ]
 
 { #category : 'synchronisation' }
@@ -2630,7 +2747,8 @@ MMCCoveragePresenter >> updateFileCoverage: aCoverage [
 	self buildNavigator.
 	self refreshTree.
 	self buildDecorators.
-	self applyDecorators
+	self applyDecorators.
+	self refreshLayers
 ]
 
 { #category : 'updating' }
@@ -2640,6 +2758,22 @@ MMCCoveragePresenter >> updateFileCoverage: aCoverage model: aMooseModelOrNil [
 	model ~~ aMooseModelOrNil ifTrue: [ self releaseDefaultColorScheme ].
 	model := aMooseModelOrNil.
 	self updateFileCoverage: aCoverage
+]
+
+{ #category : 'layers' }
+MMCCoveragePresenter >> updateLayersLegendFor: aGeometry [
+
+	| names depths |
+	names := OrderedCollection new.
+	aGeometry rectangles do: [ :each |
+			(self layerTypeNameOf: each entity) ifNotNil: [ :name |
+				(names includes: name) ifFalse: [ names add: name ] ] ].
+	depths := (1 to: (aGeometry profile maxDepth min: 6)) collect: [
+		          :depth | depth -> (self heatColorForDepth: depth) ].
+	layersPresenter
+		showLegendTypes: (names sorted collect: [ :name |
+				 name -> (palette colorForType: name depth: 0) ])
+		depths: depths
 ]
 
 { #category : 'tree' }
