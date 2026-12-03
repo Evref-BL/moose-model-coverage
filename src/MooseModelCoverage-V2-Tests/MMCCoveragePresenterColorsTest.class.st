@@ -106,6 +106,16 @@ MMCCoveragePresenterColorsTest >> colorsOfTypeNamed: aTypeName in: aPresenter [
 					   ifFalse: [ nil ] ]) reject: #isNil
 ]
 
+{ #category : 'helpers' }
+MMCCoveragePresenterColorsTest >> expectedInitialExtent [
+	"The base extent 1300@760 scaled by the font factor, each side bounded to 95 % of the world extent (independent of the code of MMCFontMetrics>>scaledExtent:, so a small screen gives a smaller expected extent)."
+
+	| scaled limit |
+	scaled := 1300 @ 760 * MMCFontMetrics factor.
+	limit := World extent * 0.95.
+	^ (scaled x min: limit x) rounded @ (scaled y min: limit y) rounded
+]
+
 { #category : 'fixture' }
 MMCCoveragePresenterColorsTest >> fileNamed: aBaseName of: aPresenter [
 
@@ -953,11 +963,13 @@ MMCCoveragePresenterColorsTest >> testSixTitlesAreStillVisibleWithTheColorsButto
 
 { #category : 'tests - real window' }
 MMCCoveragePresenterColorsTest >> testTreeAndFileListKeepTheirHeightsWithTheColorsButtonInARealWindow [
-	"At 1300@700 the second button must not steal the room: tree at least 200 px, file list at least 100 px."
+	"At 1300@760 the second button must not steal the room: tree at least 200 px, file list at least 100 px. The initial extent is bounded to 95 % of the world, so the expected extent is computed from the current screen (see expectedInitialExtent)."
 
 	| presenter |
 	presenter := presenters add: MMCCoveragePresenter newMultiFileExample.
-	self assert: presenter initialExtent equals: 1300 @ 700.
+	self
+		assert: presenter initialExtent
+		equals: self expectedInitialExtent.
 	self withOpenWindowOf: presenter do: [ :window |
 			self assert: (self boundsOf: presenter treePresenter) height >= 200.
 			self assert:
@@ -1075,7 +1087,7 @@ MMCCoveragePresenterColorsTest >> waitUpTo: someMilliseconds until: aBlock [
 
 { #category : 'helpers - window' }
 MMCCoveragePresenterColorsTest >> withOpenWindowOf: aPresenter do: aBlock [
-	"Skipped without World. Open aPresenter at its initialExtent (1300@700), wait for the tree rows and for the layout to be stable, evaluate aBlock with the window presenter, then always close the window and the color settings window (if any) and check that the number of windows is the same as before."
+	"Skipped without World. Open aPresenter at its initialExtent (1300@760), wait for the tree rows and for the layout to be stable, evaluate aBlock with the window presenter, then always close the window and the color settings window (if any) and check that the number of windows is the same as before."
 
 	| window windowsBefore previous |
 	World ifNil: [ self skip: 'no world' ].

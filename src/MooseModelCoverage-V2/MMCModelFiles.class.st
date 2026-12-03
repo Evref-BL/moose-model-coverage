@@ -214,6 +214,13 @@ MMCModelFiles >> invalidate [
 	coverages := Dictionary new
 ]
 
+{ #category : 'coverage' }
+MMCModelFiles >> isComplete [
+	"Answer whether the coverage of every file of the inventory is computed (the cache is only read, nothing is computed)."
+
+	^ coverages size >= self fileCount
+]
+
 { #category : 'accessing' }
 MMCModelFiles >> isReadable: aFile [
 	"Answer whether aFile exists on disk and is not empty."

@@ -278,7 +278,15 @@ MMCCoveragePresenterHiddenTypesTest >> testShowingTheTypesAgainRestoresEverythin
 	summary := presenter summaryText.
 	presenter colorScheme hideAll: #( 'Class' 'Method' ).
 	presenter colorScheme showAll.
-	self assert: presenter summaryText equals: summary.
+	"The other files are computed again lazily: the total coverage becomes (uncomplete), the part of the current file is restored."
+	self
+		assert: (presenter summaryText allButFirst:
+				 (presenter summaryText indexOfSubCollection: 'Covered ') - 1)
+		equals:
+		(summary allButFirst: (summary indexOfSubCollection: 'Covered ') - 1).
+	self assert: (presenter summaryText beginsWith: 'Total coverage').
+	self assert:
+		(presenter summaryText includesSubstring: '(uncomplete)').
 	self assert: presenter treeStatusText equals: ''.
 	self assert: presenter hiddenTypeCount equals: 0.
 	self assert: (presenter navigator includes: (entities at: 'ClassB'))

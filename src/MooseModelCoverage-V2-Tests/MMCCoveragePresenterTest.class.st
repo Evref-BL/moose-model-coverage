@@ -992,6 +992,14 @@ MMCCoveragePresenterTest >> testSmokeOpenWithRealWindowDecoratesTheText [
 ]
 
 { #category : 'tests' }
+MMCCoveragePresenterTest >> testSummaryDisplayShowsTheSameTextAsTheLabel [
+	| presenter |
+	presenter := self newPresenterOn: self sixZonesCoverage.
+	self assert: presenter summaryDisplayPresenter text equals: presenter summaryText.
+	self assert: presenter summaryPresenter label equals: presenter summaryText
+]
+
+{ #category : 'tests' }
 MMCCoveragePresenterTest >> testSummaryOfSixZonesCoverageShowsAllCounts [
 	"sixZonesCoverage: raw 24/59 = 40.7 %, significant 24/48 = 50.0 %, 6 uncovered zones, 9 ignored anchors, 31 other file anchors (digits chosen so that no number is a substring of another one)."
 

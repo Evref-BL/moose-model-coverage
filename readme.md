@@ -1,5 +1,7 @@
 # Moose Model Coverage
 
+[![Tests](https://github.com/Evref-BL/moose-model-coverage/actions/workflows/test.yml/badge.svg)](https://github.com/Evref-BL/moose-model-coverage/actions/workflows/test.yml)
+
 Petit outil pour visualiser la couverture de code d'un modèle Moose. Il repose sur les classes `CodeCoverageAnalyzer` et `CoverageUIBuilder`, ainsi que sur un presenter Spec.
 
 ## Prérequis
@@ -125,6 +127,18 @@ Metacello new
 Utiliser `load: 'all'` pour charger ensemble le code et les tests.
 
 Pour les lancer, ouvrir le TestRunner de Pharo et sélectionner les packages `MooseModelCoverage-Tests` et `MooseModelCoverage-V2-Tests`.
+
+## Intégration continue
+
+Un workflow GitHub Actions (`.github/workflows/test.yml`) lance les tests avec [smalltalkCI](https://github.com/hpi-swa/smalltalkCI) sur chaque pull request, sur chaque push sur `master` et à la demande (`workflow_dispatch`). Il utilise une image Moose 13 (`Moose64-13`) et charge la baseline `MooseModelCoverage` (groupe `all`, donc code et tests) selon `.smalltalk.ston`.
+
+Les tests d'interface (les classes `MMCCoveragePresenter*Test` et `MMCColorSettingsPresenterTest`) sont **exclus** en CI : ils ouvrent de vraies fenêtres Spec/Morphic, dépendent de la taille de l'écran et des polices, et peuvent échouer ou geler sans affichage. Ils restent à lancer à la main dans le TestRunner d'une image Pharo. La liste des exclusions se trouve dans `.smalltalk.ston` (`#exclude`).
+
+Pour relancer la CI en local (smalltalkCI installé, depuis la racine du dépôt) :
+
+```bash
+smalltalkci -s Moose64-13
+```
 
 ## Contenu du dépôt
 

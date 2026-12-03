@@ -78,7 +78,8 @@ Class {
 		'colorSchemeSubscription',
 		'colorsButton',
 		'colorSettingsOpener',
-		'colorSettingsWindow'
+		'colorSettingsWindow',
+		'summaryDisplayPresenter'
 	],
 	#category : 'MooseModelCoverage-V2',
 	#package : 'MooseModelCoverage-V2'
@@ -985,10 +986,12 @@ MMCCoveragePresenter >> defaultColorSettingsOpener [
 
 { #category : 'initialization' }
 MMCCoveragePresenter >> defaultLayout [
-	"Summary on top; below, three columns separated by two movable dividers (nested paned layouts, whose structure is unchanged): the left column (file selector above the tree of the model), the highlighted text, and the uncovered zones above the details. Each panel is wrapped in a discreet titled frame (see panelTitles). The sliders give about 0.27 / 0.47 / 0.26 of the width (at initialExtent the tree table is about 320 px wide: a label of 39 characters fits)."
+	"Summary on top (height computed from the real fonts, the title strip and the border of its frame, see summaryLineCount); below, three columns separated by two movable dividers (nested paned layouts, whose structure is unchanged): the left column (file selector above the tree of the model), the highlighted text, and the uncovered zones above the details. Each panel is wrapped in a discreet titled frame (see panelTitles). The sliders give about 0.27 / 0.47 / 0.26 of the width (at initialExtent the tree table is about 320 px wide: a label of 39 characters fits)."
 
 	^ SpBoxLayout newTopToBottom
-		  add: (self titled: 'Summary' around: summaryPresenter) height: 44;
+		  add: (self titled: 'Summary' around: summaryDisplayPresenter)
+		  height:
+			  (MMCFontMetrics frameHeightForLines: self summaryLineCount);
 		  add: (SpPanedLayout newLeftToRight
 				   positionOfSlider: 0.27;
 				   first: self treeColumnLayout;
@@ -1246,11 +1249,12 @@ MMCCoveragePresenter >> fileNodeOf: aFile [
 
 { #category : 'initialization' }
 MMCCoveragePresenter >> fileSelectorLayout [
-	"Filter, titled file list (fixed height: 150 for the list plus the title strip), two compact rows of buttons and the global summary."
+	"Filter (height scaled by the font), titled file list (height: 150 for the list plus the title strip, scaled by the font), two compact rows of buttons and the global summary."
 
 	^ SpBoxLayout newTopToBottom
-		  add: fileFilterPresenter expand: false;
-		  add: (self titled: 'Files' around: fileListPresenter) height: 172;
+		  add: fileFilterPresenter height: (MMCFontMetrics scaled: 24);
+		  add: (self titled: 'Files' around: fileListPresenter)
+		  height: (MMCFontMetrics scaled: 172);
 		  add: (SpBoxLayout newLeftToRight
 				   add: previousFileButton;
 				   add: nextFileButton;
@@ -1299,14 +1303,17 @@ MMCCoveragePresenter >> filesSummaryPresenter [
 	^ filesSummaryPresenter
 ]
 
-{ #category : 'updating' }
+{ #category : 'initialization' }
 MMCCoveragePresenter >> fillWidgets [
-	"Show the current coverage in the widgets (the decorations are not touched)."
+	"Show the current coverage in the widgets (the decorations are not touched). The summary is kept in the one-line label (summaryPresenter) and shown, wrapped at spaces, in summaryDisplayPresenter."
 
+	| summary |
 	textPresenter text: fileCoverage text.
 	textPresenter selectionInterval: (1 to: 0).
 	uncoveredListPresenter items: uncoveredRegions.
-	summaryPresenter label: self summaryText.
+	summary := self summaryText.
+	summaryPresenter label: summary.
+	summaryDisplayPresenter text: summary.
 	detailsPresenter text: ''
 ]
 
@@ -1368,8 +1375,9 @@ MMCCoveragePresenter >> indexFileNodes: aCollectionOfRoots [
 
 { #category : 'initialization' }
 MMCCoveragePresenter >> initialExtent [
+	"The base size 1300 @ 760 (700 + 60 for the summary frame, which now holds its text entirely, on up to two lines) grows with the font height, within the screen."
 
-	^ 1300 @ 700
+	^ MMCFontMetrics scaledExtent: 1300 @ 760
 ]
 
 { #category : 'initialization' }
@@ -1389,6 +1397,9 @@ MMCCoveragePresenter >> initializePresenters [
 	detailsPresenter := self newText.
 	detailsPresenter beNotEditable.
 	summaryPresenter := self newLabel.
+	summaryDisplayPresenter := self newText.
+	summaryDisplayPresenter beNotEditable.
+	summaryDisplayPresenter beWrapWord.
 	decorators := OrderedCollection new.
 	self buildTreePresenter.
 	self buildNavigator.
@@ -1828,7 +1839,7 @@ MMCCoveragePresenter >> refreshFileButtons [
 
 { #category : 'file navigation' }
 MMCCoveragePresenter >> refreshFileLabels [
-	"Bring the file selector up to date after a change that leaves the structure of the tree as it is (a coverage computed): the labels are evaluated again and the selection follows the current file, but the roots are not rebuilt, so the scroll position of the tree is kept. When the selection has to move (navigation), the tree is scrolled only if the current file is not fully visible."
+	"Bring the file selector up to date after a change that leaves the structure of the tree as it is (a coverage computed): the labels are evaluated again and the selection follows the current file, but the roots are not rebuilt, so the scroll position of the tree is kept. The summary is shown again (its total coverage may have changed). When the selection has to move (navigation), the tree is scrolled only if the current file is not fully visible."
 
 	| node |
 	fileListPresenter hasAdapter ifTrue: [
@@ -1840,6 +1851,7 @@ MMCCoveragePresenter >> refreshFileLabels [
 				fileListPresenter hasAdapter ifTrue: [
 					fileListPresenter adapter widget ensureVisibleFirstSelection ] ].
 	self refreshFilesSummary.
+	self refreshSummary.
 	self refreshFileButtons.
 	self refreshRootFolderButton.
 	self refreshColorsButton.
@@ -1903,6 +1915,18 @@ MMCCoveragePresenter >> refreshRootFolderButton [
 			 ifFalse: [ '(none)' ])
 ]
 
+{ #category : 'details' }
+MMCCoveragePresenter >> refreshSummary [
+	"Show the summary again in the label and in the display (a coverage was computed for another file, the total changed)."
+
+	| summary |
+	fileCoverage ifNil: [ ^ self ].
+	summary := self summaryText.
+	summaryPresenter ifNotNil: [ summaryPresenter label: summary ].
+	summaryDisplayPresenter ifNotNil: [
+		summaryDisplayPresenter text: summary ]
+]
+
 { #category : 'tree' }
 MMCCoveragePresenter >> refreshTree [
 	"Recompute the roots of the tree from the navigator, clear its selection and update the status message and the check box."
@@ -1943,13 +1967,13 @@ MMCCoveragePresenter >> revealInFileManager: aFileReference [
 	LibC runCommand: command
 ]
 
-{ #category : 'colors' }
+{ #category : 'layout' }
 MMCCoveragePresenter >> rootAndColorButtonsLayout [
-	"The Set root folder button above the Colors button, in one column (not wider than the root folder button)."
+	"The Set root folder button above the Colors button, in one column (not wider than the root folder button; the row height follows the font)."
 
 	^ SpBoxLayout newTopToBottom
-		  add: setRootFolderButton expand: false;
-		  add: colorsButton expand: false;
+		  add: setRootFolderButton height: (MMCFontMetrics scaled: 28);
+		  add: colorsButton height: (MMCFontMetrics scaled: 28);
 		  yourself
 ]
 
@@ -2165,6 +2189,25 @@ MMCCoveragePresenter >> subscribeToCursor [
 ]
 
 { #category : 'accessing' }
+MMCCoveragePresenter >> summaryDisplayPresenter [
+	"The read-only wrapped text showing the summary (summaryPresenter keeps the same text as a one-line label)."
+
+	^ summaryDisplayPresenter
+]
+
+{ #category : 'accessing' }
+MMCCoveragePresenter >> summaryLineCount [
+	"Number of lines needed to show the summary (with room for the hidden types suffix) wrapped at spaces in the width of the window."
+
+	| width |
+	width := self initialExtent x - (2 * MMCFontMetrics frameBorderWidth)
+	         - MMCFontMetrics fontHeight.
+	^ MMCFontMetrics
+		  linesFor: self summaryText , ' | 99 type(s) hidden'
+		  inWidth: width
+]
+
+{ #category : 'accessing' }
 MMCCoveragePresenter >> summaryPresenter [
 
 	^ summaryPresenter
@@ -2172,17 +2215,22 @@ MMCCoveragePresenter >> summaryPresenter [
 
 { #category : 'details' }
 MMCCoveragePresenter >> summaryText [
-	"Answer the one-line summary. Unreadable file: 'Unreadable file: ...'. Otherwise
-	'Covered C/N characters (P %) | significant S/T (Q %) | U uncovered zone(s) | I ignored anchor(s) | O anchor(s) in other files'
-	with percentages on one decimal, and 'n/a' instead of 'Q %' when there is no significant character. ' | H type(s) hidden' is added only when some types are hidden."
+	"Answer the summary. Unreadable file: 'Unreadable file: ...'. Otherwise
+	'Total coverage P % (K/N files) (uncomplete or complete) | Covered C/N characters (P %) | significant S/T (Q %) | U uncovered zone(s) | I ignored anchor(s) | O anchor(s) in other files'
+	with percentages on one decimal, and 'n/a' instead of 'Q %' when there is no significant character. The total coverage (see totalCoverageText) is omitted without inventory. ' | H type(s) hidden' is added only when some types are hidden."
 
-	| significant |
+	| significant total |
 	fileCoverage isReadable ifFalse: [ ^ self unreadableSummaryText ].
 	significant := fileCoverage significantPercentage
 		               ifNil: [ 'n/a' ]
 		               ifNotNil: [ :percentage |
 		               (self formatPercentage: percentage) , ' %' ].
+	total := self totalCoverageText.
 	^ String streamContents: [ :stream |
+			  total isEmpty ifFalse: [
+					  stream
+						  nextPutAll: total;
+						  nextPutAll: ' | ' ].
 			  stream
 				  nextPutAll: 'Covered ';
 				  print: fileCoverage coveredSet size;
@@ -2377,6 +2425,30 @@ MMCCoveragePresenter >> toggleChanged: aBoolean [
 	self treeFilter: (aBoolean
 			 ifTrue: [ #all ]
 			 ifFalse: [ #covered ])
+]
+
+{ #category : 'details' }
+MMCCoveragePresenter >> totalCoverageText [
+	"Answer 'Total coverage P % (K/N files) (complete)' or '... (uncomplete)', aggregated in characters over the files already computed (the cache is only read, no computation is triggered). P is '?' when no character is measured. Empty without inventory."
+
+	| summary |
+	modelFiles ifNil: [ ^ '' ].
+	summary := modelFiles globalSummary.
+	^ String streamContents: [ :stream |
+			  stream
+				  nextPutAll: 'Total coverage ';
+				  nextPutAll: (summary coveredPercentage
+						   ifNil: [ '?' ]
+						   ifNotNil: [ :percentage |
+							   (self formatPercentage: percentage) , ' %' ]);
+				  nextPutAll: ' (';
+				  print: summary fileCount;
+				  nextPut: $/;
+				  print: modelFiles fileCount;
+				  nextPutAll: ' files) ';
+				  nextPutAll: (modelFiles isComplete
+						   ifTrue: [ '(complete)' ]
+						   ifFalse: [ '(uncomplete)' ]) ]
 ]
 
 { #category : 'tree' }

@@ -552,6 +552,28 @@ MMCCoveragePresenterFileSwitchTest >> testSplitFixtureInventoryIsAsDocumented [
 ]
 
 { #category : 'tests' }
+MMCCoveragePresenterFileSwitchTest >> testSummaryStartsWithTheTotalCoverageAndSaysCompleteOrUncomplete [
+
+	| presenter |
+	presenter := MMCCoveragePresenter newMultiFileExample.
+	self assert: (presenter summaryText beginsWith: 'Total coverage ').
+	self assert: (presenter summaryText includesSubstring:
+			 '(1/4 files) (uncomplete) | Covered ').
+	presenter computeAllFiles.
+	self assert: (presenter summaryText includesSubstring:
+			 '(4/4 files) (complete) | Covered ').
+	self
+		assert: presenter summaryPresenter label
+		equals: presenter summaryText.
+	self
+		assert: presenter summaryDisplayPresenter text
+		equals: presenter summaryText.
+	presenter modelFiles invalidate.
+	self assert: (presenter totalCoverageText beginsWith:
+			 'Total coverage ? (0/4 files) (uncomplete)')
+]
+
+{ #category : 'tests' }
 MMCCoveragePresenterFileSwitchTest >> testSwitchFromTheWholeModelTreeBySelectingTheEntity [
 	"Whole model mode: ClassB is visible in the tree although it is in another file; selecting it in the tree switches the file."
 

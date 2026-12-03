@@ -1,0 +1,72 @@
+name: Tests
+
+# A chaque pull request et a chaque push sur master, la CI charge le projet
+# dans une image Moose 13 (smalltalkCI) et lance les tests de logique.
+# Les classes *Presenter*Test (exclues dans .smalltalk.ston) ouvrent de vraies
+# fenetres Spec/Morphic et sont instables en CI headless.
+# Si aucun code Pharo ne change, les etapes d'image sont sautees et le
+# contexte reste vert.
+on:
+  pull_request:
+  push:
+    branches: [ master ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.smalltalk }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # On peut ajouter Moose64-trunk : [ Moose64-13, Moose64-trunk ]
+        smalltalk: [ Moose64-13 ]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Tell whether Pharo code changed
+        id: changes
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "pharo=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(git diff --name-only "$BASE" "$GITHUB_SHA")
+          changed=$(printf '%s\n' "$files" \
+            | grep -vE '(\.md$|^LICENSE$|^\.gitignore$|^docs/)' \
+            | grep -v '^\.github/' || true)
+          workflow=$(printf '%s\n' "$files" | grep -Fx '.github/workflows/test.yml' || true)
+          if [ -n "$changed$workflow" ]; then
+            echo "pharo=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "pharo=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: hpi-swa/setup-smalltalkCI@v1
+        if: steps.changes.outputs.pharo == 'true'
+        with:
+          smalltalk-image: ${{ matrix.smalltalk }}
+
+      - name: Lancer les tests
+        if: steps.changes.outputs.pharo == 'true'
+        run: smalltalkci -s ${{ matrix.smalltalk }}
+        shell: bash
+        timeout-minutes: 30
+
+      - name: Publier le rapport de tests
+        if: always() && steps.changes.outputs.pharo == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapport-tests-${{ matrix.smalltalk }}
+          path: _builds/
+          if-no-files-found: ignore

@@ -263,7 +263,7 @@ MMCCoveragePresenterTreeTest >> testExistingSubPresentersAreStillInTheLayout [
 		presenter textPresenter.
 		presenter uncoveredListPresenter.
 		presenter detailsPresenter.
-		presenter summaryPresenter } do: [ :each |
+		presenter summaryDisplayPresenter } do: [ :each |
 		self assert: (presenter presenters includes: each) ]
 ]
 
