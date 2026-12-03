@@ -494,7 +494,7 @@ MMCLayerHtmlExporter >> includeText: aCharacterCount [
 
 { #category : 'export' }
 MMCLayerHtmlExporter >> jsonString [
-	"Answer the data as JSON, safe to embed in a script element: non ASCII characters (so U+2028 and U+2029) are written as \u escapes, and '</' becomes '<\/' (so '</script>' cannot end the element)."
+	"Answer the data as JSON, safe to embed in a script element: non ASCII characters (so U+2028 and U+2029) are written as unicode escapes, '</' becomes '<\/' (so a closing script tag cannot end the element) and '<!--' loses its bang."
 
 	| json |
 	json := String streamContents: [ :stream |
@@ -502,7 +502,7 @@ MMCLayerHtmlExporter >> jsonString [
 				        asciiOnly: true;
 				        nextPut: self dataStructure ].
 	json := json copyReplaceAll: '</' with: '<\/'.
-	^ json copyReplaceAll: '<!--' with: '<!--'
+	^ json copyReplaceAll: '<!--' with: '<\' , 'u0021--'
 ]
 
 { #category : 'data' }

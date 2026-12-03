@@ -10,7 +10,8 @@ Class {
 		'scrollPresenter',
 		'layerMorph',
 		'legendMorph',
-		'scrollPane'
+		'scrollPane',
+		'openButton'
 	],
 	#category : 'MooseModelCoverage-V2',
 	#package : 'MooseModelCoverage-V2'
@@ -20,7 +21,13 @@ Class {
 MMCLayersPresenter >> defaultLayout [
 
 	^ SpBoxLayout newTopToBottom
-		  add: metricsPresenter height: MMCFontMetrics lineHeight * 2 + 8;
+		  add: (SpBoxLayout newLeftToRight
+				   add: metricsPresenter;
+				   add: openButton
+				   width:
+					   (MMCFontMetrics buttonWidthFor: 'Open in browser' minimum: 110);
+				   yourself)
+		  height: MMCFontMetrics lineHeight * 2 + 8;
 		  add: legendPresenter height: legendMorph height;
 		  add: scrollPresenter;
 		  yourself
@@ -37,6 +44,12 @@ MMCLayersPresenter >> initializePresenters [
 
 	metricsPresenter := self newText.
 	metricsPresenter beNotEditable.
+	openButton := self newButton.
+	openButton
+		label: 'Open in browser';
+		help:
+			'Export the layered view of the current file as a standalone HTML page (zoom, tooltips, highlight) and open it in the web browser. Disabled without readable file.';
+		enabled: false.
 	layerMorph := MMCLayerMorph new.
 	legendMorph := MMCLayerLegendMorph new.
 	scrollPane := ScrollPane new.
@@ -73,9 +86,29 @@ MMCLayersPresenter >> metricsText: aString [
 ]
 
 { #category : 'accessing' }
+MMCLayersPresenter >> onOpenInBrowser: aBlock [
+	"Set the zero-argument block evaluated by the Open in browser button."
+
+	openButton action: aBlock
+]
+
+{ #category : 'accessing' }
 MMCLayersPresenter >> onSelect: aBlock [
 
 	layerMorph onSelect: aBlock
+]
+
+{ #category : 'accessing' }
+MMCLayersPresenter >> openButton [
+
+	^ openButton
+]
+
+{ #category : 'accessing' }
+MMCLayersPresenter >> openEnabled: aBoolean [
+	"Enable or disable the Open in browser button."
+
+	openButton enabled: aBoolean
 ]
 
 { #category : 'accessing' }

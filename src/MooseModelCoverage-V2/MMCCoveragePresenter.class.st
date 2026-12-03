@@ -82,7 +82,8 @@ Class {
 		'summaryDisplayPresenter',
 		'layersPresenter',
 		'notebookPresenter',
-		'layersKey'
+		'layersKey',
+		'openBrowserAction'
 	],
 	#category : 'MooseModelCoverage-V2',
 	#package : 'MooseModelCoverage-V2'
@@ -776,6 +777,8 @@ MMCCoveragePresenter >> buildNotebook [
 
 	layersPresenter := self instantiate: MMCLayersPresenter.
 	layersPresenter onSelect: [ :entity | self layerClicked: entity ].
+	layersPresenter onOpenInBrowser: [ self openLayersInBrowser ].
+	layersPresenter openEnabled: self canExportLayers.
 	notebookPresenter := self newNotebook.
 	notebookPresenter addPageTitle: 'Flat' provider: [ textPresenter ].
 	notebookPresenter
@@ -828,6 +831,13 @@ MMCCoveragePresenter >> buildTreePresenter [
 	wholeModelTogglePresenter label: 'Whole model'.
 	treeStatusPresenter := self newLabel.
 	treeStatusText := ''
+]
+
+{ #category : 'layers' }
+MMCCoveragePresenter >> canExportLayers [
+	"Answer whether there is a readable file whose layered view can be exported."
+
+	^ fileCoverage notNil and: [ fileCoverage isReadable ]
 ]
 
 { #category : 'root folder' }
@@ -1198,6 +1208,21 @@ MMCCoveragePresenter >> expandFileTree [
 	self realignFileTreeSelection
 ]
 
+{ #category : 'layers' }
+MMCCoveragePresenter >> exportLayersHtml [
+	"Export the layered view of the current file as a self-contained HTML file (in the temporary folder, see MMCLayerHtmlExporter) with the current palette, the model name and the layered summary text, and answer the FileReference. Answer nil without readable file."
+
+	| exporter |
+	self canExportLayers ifFalse: [ ^ nil ].
+	exporter := MMCLayerHtmlExporter
+		            for: fileCoverage
+		            palette: palette
+		            fileName: self layersExportFileName
+		            modelName: self modelName
+		            metricsText: self layeredSummaryText.
+	^ exporter exportTo: exporter defaultFileReference
+]
+
 { #category : 'accessing' }
 MMCCoveragePresenter >> fileCoverage [
 
@@ -1553,6 +1578,15 @@ MMCCoveragePresenter >> layeredSummaryText [
 ]
 
 { #category : 'layers' }
+MMCCoveragePresenter >> layersExportFileName [
+	"Answer the name of the file shown (its path relative to the root folder when known)."
+
+	^ currentFile
+		  ifNotNil: [ currentFile basename ]
+		  ifNil: [ fileCoverage fileReference basename ]
+]
+
+{ #category : 'layers' }
 MMCCoveragePresenter >> layersPresenter [
 
 	^ layersPresenter
@@ -1707,6 +1741,21 @@ MMCCoveragePresenter >> notebookPresenter [
 	^ notebookPresenter
 ]
 
+{ #category : 'accessing' }
+MMCCoveragePresenter >> openBrowserAction [
+	"Answer the one-argument block evaluated with the FileReference of the exported HTML (Open in browser button). Default: openInWebBrowser:, which depends on WebBrowser. The tests inject a recorder with openBrowserAction: and never run this default."
+
+	^ openBrowserAction ifNil: [
+		  openBrowserAction := [ :aFile | self openInWebBrowser: aFile ] ]
+]
+
+{ #category : 'accessing' }
+MMCCoveragePresenter >> openBrowserAction: aBlock [
+	"Set the one-argument block evaluated by openLayersInBrowser with the FileReference of the exported HTML."
+
+	openBrowserAction := aBlock
+]
+
 { #category : 'colors' }
 MMCCoveragePresenter >> openColorSettings [
 	"Open the color settings window (colorSettingsOpener), once: when it is already open, bring it to the front instead of opening a second one."
@@ -1734,6 +1783,30 @@ MMCCoveragePresenter >> openFileAction: aBlock [
 	"Set the one-argument block evaluated by the Open source file in file manager menu item with the FileReference of the source file."
 
 	openFileAction := aBlock
+]
+
+{ #category : 'layers' }
+MMCCoveragePresenter >> openInWebBrowser: aFileReference [
+	"Real opening (never run by the tests): the file URL is given to WebBrowser when the class exists in the image, else nothing is done. Answer whether a browser was asked to open it."
+
+	| browser |
+	browser := Smalltalk globals at: #WebBrowser ifAbsent: [ nil ].
+	browser ifNil: [ ^ false ].
+	[ browser openOn: aFileReference asUrl asString ]
+		on: Error
+		do: [ :error | ^ false ].
+	^ true
+]
+
+{ #category : 'layers' }
+MMCCoveragePresenter >> openLayersInBrowser [
+	"Export the layered view (see exportLayersHtml) and give the FileReference to the openBrowserAction. Answer the FileReference, nil without readable file (nothing is opened)."
+
+	| file |
+	file := self exportLayersHtml.
+	file ifNil: [ ^ nil ].
+	self openBrowserAction value: file.
+	^ file
 ]
 
 { #category : 'tree' }
@@ -2013,8 +2086,10 @@ MMCCoveragePresenter >> refreshHighlights [
 
 { #category : 'layers' }
 MMCCoveragePresenter >> refreshLayers [
-	"Update the layered view, only when its tab is selected (nothing is computed otherwise). The geometry is rebuilt only when the file or the palette changed since the last time; the emphasis and the metrics are always refreshed (cheap)."
+	"Update the layered view, only when its tab is selected (nothing is computed otherwise). The geometry is rebuilt only when the file or the palette changed since the last time; the emphasis, the metrics and the Open in browser button are always refreshed (cheap)."
 
+	layersPresenter ifNotNil: [
+		layersPresenter openEnabled: self canExportLayers ].
 	(self isLayersTabSelected and: [
 		 fileCoverage notNil and: [ plan notNil ] ]) ifFalse: [ ^ self ].
 	(layersKey notNil and: [

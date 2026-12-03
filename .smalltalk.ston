@@ -41,6 +41,16 @@ SmalltalkCISpec {
 			#MMCModelNavigatorTest,
 			#MMCTypeNameTest,
 			#MMCUncoveredRegionTest
+			#MMCLayerSegmentTest,
+			#MMCLayerProfileTest,
+			#MMCLayerProfileFixtureTest,
+			#MMCLayerSummaryTest,
+			#MMCLayerSummaryFormatterTest,
+			#MMCModelFilesLayerTest,
+			#MMCLayeredSummaryTextTest,
+			#MMCLayerRectTest,
+			#MMCLayerGeometryTest,
+			#MMCLayerHtmlExporterTest
 		],
 		#failOnZeroTests : true,
 		#defaultTimeout : 60
