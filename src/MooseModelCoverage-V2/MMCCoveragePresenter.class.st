@@ -1483,6 +1483,26 @@ MMCCoveragePresenter >> labelForUncoveredRegion: aRegion [
 	^ lines , ' - ' , aRegion size printString , ' chars - ' , preview
 ]
 
+{ #category : 'details' }
+MMCCoveragePresenter >> layeredSummaryText [
+	"Answer the layered coverage text: the line of the model ('Layered coverage: ... (K/N files, complete|uncomplete)', only without inventory omitted) then, on a second line, the one of the current file ('Current file: ...') when it is readable. Aggregated over the files already computed (nothing is computed here). Empty when there is neither inventory nor readable file."
+
+	| lines |
+	lines := OrderedCollection new.
+	modelFiles ifNotNil: [
+			lines add: (MMCLayerSummaryFormatter
+					 modelTextFor: modelFiles layerSummary
+					 fileTotal: modelFiles fileCount
+					 isComplete: modelFiles isComplete) ].
+	(fileCoverage notNil and: [ fileCoverage isReadable ]) ifTrue: [
+			lines add:
+				(MMCLayerSummaryFormatter fileTextFor: fileCoverage layerProfile) ].
+	^ String streamContents: [ :stream |
+			  lines
+				  do: [ :each | stream nextPutAll: each ]
+				  separatedBy: [ stream lf ] ]
+]
+
 { #category : 'root folder' }
 MMCCoveragePresenter >> loadFile: aFile [
 	"Show the coverage of aFile, a file of the inventory, even when it is the current file (used after a change of the inventory, so the file tree is rebuilt). The tree selection is kept when its entity is still visible, and so is its emphasis."
