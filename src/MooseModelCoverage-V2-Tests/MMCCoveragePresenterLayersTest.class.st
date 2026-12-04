@@ -39,22 +39,21 @@ MMCCoveragePresenterLayersTest >> alphasOf: aPresenter [
 ]
 
 { #category : 'helpers' }
-MMCCoveragePresenterLayersTest >> clickRectangle: aRect of: aMorph [
-	"Dispatch through the hand a synthetic press and release of the left button on the center of aRect (coordinates of the morph), then let Morphic run."
+MMCCoveragePresenterLayersTest >> clickAt: aGlobalPoint [
+	"Dispatch through the hand a synthetic press and release of the left button at aGlobalPoint, then let Morphic run."
 
-	| point hand |
-	point := aMorph localPointToGlobal: aRect bounds center.
+	| hand |
 	hand := World activeHand.
 	hand handleEvent: (MouseButtonEvent new
 			 setType: #mouseDown
-			 position: point
+			 position: aGlobalPoint
 			 which: 4
 			 buttons: 4
 			 hand: hand
 			 stamp: Time millisecondClockValue).
 	hand handleEvent: (MouseButtonEvent new
 			 setType: #mouseUp
-			 position: point
+			 position: aGlobalPoint
 			 which: 4
 			 buttons: 0
 			 hand: hand
@@ -67,6 +66,14 @@ MMCCoveragePresenterLayersTest >> fileNamed: aBaseName of: aPresenter [
 
 	^ aPresenter modelFiles files detect: [ :each |
 		  each basename = aBaseName ]
+]
+
+{ #category : 'helpers' }
+MMCCoveragePresenterLayersTest >> frameColorOf: aName in: aPresenter [
+	"The color of the first frame of the entity named aName in the flame diagram."
+	| ruler |
+	ruler := aPresenter layersPresenter flameRuler.
+	^ ruler colorOf: (ruler layout framesOf: (entities at: aName)) first
 ]
 
 { #category : 'helpers' }
@@ -151,6 +158,15 @@ MMCCoveragePresenterLayersTest >> setUp [
 ]
 
 { #category : 'helpers' }
+MMCCoveragePresenterLayersTest >> showLayersOfB [
+	| presenter |
+	presenter := self newPresenter.
+	presenter showFile: (self fileNamed: 'B.java' of: presenter).
+	presenter selectLayersTab.
+	^ presenter
+]
+
+{ #category : 'helpers' }
 MMCCoveragePresenterLayersTest >> sourceTextTitleMorphsIn: aWindowMorph [
 	"The framed morphs of the window whose label is exactly the title of the source panel."
 
@@ -178,20 +194,76 @@ MMCCoveragePresenterLayersTest >> tearDown [
 	super tearDown
 ]
 
+{ #category : 'tests - settings' }
+MMCCoveragePresenterLayersTest >> testAChangeMadeOnFlatIsAppliedWhenTheLayersTabIsSelected [
+	"Nothing is computed while Flat is selected; the next selection of the Layers tab rebuilds from the new settings."
+	| presenter geometry before |
+	presenter := self showLayersOfB.
+	geometry := presenter layersPresenter flameRuler geometry.
+	before := self frameColorOf: 'methodB' in: presenter.
+	presenter selectFlatTab.
+	presenter colorScheme overrideAt: 'Method' put: (Color r: 0.9 g: 0.1 b: 0.1).
+	presenter colorScheme hideType: 'Class'.
+	self assert: presenter layersPresenter flameRuler geometry identicalTo: geometry.
+	self assert: (self layersKeyOf: presenter) isNil.
+	presenter selectLayersTab.
+	self deny: presenter layersPresenter flameRuler geometry identicalTo: geometry.
+	self assert: presenter layersPresenter flameRuler geometry bandCount equals: 1.
+	self deny: (self frameColorOf: 'methodB' in: presenter) equals: before.
+	self assert: presenter isLayersKeyCurrent.
+	self assert: presenter layersPresenter summaryTexts equals: presenter layeredSummaryRows
+]
+
+{ #category : 'tests - settings' }
+MMCCoveragePresenterLayersTest >> testAThemeChangedOnFlatIsAppliedWhenTheLayersTabIsSelected [
+	| presenter geometry |
+	presenter := self showLayersOfB.
+	geometry := presenter layersPresenter flameRuler geometry.
+	presenter selectFlatTab.
+	presenter applyTheme: (presenter theme = #dark ifTrue: [ #light ] ifFalse: [ #dark ]).
+	self assert: presenter layersPresenter flameRuler geometry identicalTo: geometry.
+	presenter selectLayersTab.
+	self deny: presenter layersPresenter flameRuler geometry identicalTo: geometry.
+	self
+		assert: (self frameColorOf: 'ClassB' in: presenter)
+		equals: (presenter palette colorForType: 'Class' depth: 0)
+]
+
+{ #category : 'tests - settings' }
+MMCCoveragePresenterLayersTest >> testApplyingAThemeWithTheLayersShownUpdatesTheColorsAndTheFrames [
+	| presenter geometry first second |
+	presenter := self newPresenter.
+	presenter showFile: (self fileNamed: 'B.java' of: presenter).
+	presenter applyTheme: #light.
+	presenter selectLayersTab.
+	geometry := presenter layersPresenter flameRuler geometry.
+	first := self frameColorOf: 'ClassB' in: presenter.
+	self assert: first equals: (presenter palette colorForType: 'Class' depth: 0).
+	presenter applyTheme: #dark.
+	self deny: presenter layersPresenter flameRuler geometry identicalTo: geometry.
+	second := self frameColorOf: 'ClassB' in: presenter.
+	self deny: second equals: first.
+	self assert: second equals: (presenter palette colorForType: 'Class' depth: 0).
+	self assert: presenter layersPresenter flameRuler layout notNil.
+	self assert: presenter layersPresenter summaryTexts equals: presenter layeredSummaryRows.
+	presenter applyTheme: #light.
+	self assert: (self frameColorOf: 'ClassB' in: presenter) equals: first
+]
+
 { #category : 'tests - tabs' }
 MMCCoveragePresenterLayersTest >> testChangingTheColorSchemeRebuildsTheGeometry [
 
 	| presenter geometry key |
 	presenter := self newPresenter.
 	presenter selectLayersTab.
-	geometry := presenter layersPresenter layerMorph geometry.
+	geometry := presenter layersPresenter flameRuler geometry.
 	key := self layersKeyOf: presenter.
 	presenter colorScheme overrideAt: 'Method' put: Color red.
 	self
 		deny: (self layersKeyOf: presenter) second
 		identicalTo: key second.
 	self
-		deny: presenter layersPresenter layerMorph geometry
+		deny: presenter layersPresenter flameRuler geometry
 		identicalTo: geometry.
 	self
 		assert: (self layersKeyOf: presenter) second
@@ -207,7 +279,7 @@ MMCCoveragePresenterLayersTest >> testChangingTheFileWhileOnFlatIsTakenIntoAccou
 	self assert: (self layersKeyOf: presenter) isNil.
 	presenter selectLayersTab.
 	self
-		assert: presenter layersPresenter layerMorph geometry bandCount
+		assert: presenter layersPresenter flameRuler geometry bandCount
 		equals: 2.
 	self
 		assert: (self layersKeyOf: presenter) first
@@ -220,18 +292,18 @@ MMCCoveragePresenterLayersTest >> testChangingTheFileWhileOnLayersRebuildsTheGeo
 	| presenter geometry key |
 	presenter := self newPresenter.
 	presenter selectLayersTab.
-	geometry := presenter layersPresenter layerMorph geometry.
+	geometry := presenter layersPresenter flameRuler geometry.
 	key := self layersKeyOf: presenter.
 	presenter showFile: (self fileNamed: 'B.java' of: presenter).
 	self
-		deny: presenter layersPresenter layerMorph geometry
+		deny: presenter layersPresenter flameRuler geometry
 		identicalTo: geometry.
 	self deny: (self layersKeyOf: presenter) first identicalTo: key first.
 	self
 		assert: (self layersKeyOf: presenter) first
 		identicalTo: (presenter instVarNamed: 'fileCoverage').
 	self
-		assert: presenter layersPresenter layerMorph geometry bandCount
+		assert: presenter layersPresenter flameRuler geometry bandCount
 		equals: 2
 ]
 
@@ -248,7 +320,7 @@ MMCCoveragePresenterLayersTest >> testEmptyFileDoesNotRaise [
 	presenter selectFlatTab.
 	presenter showFile: (self fileNamed: 'A.java' of: presenter).
 	presenter selectLayersTab.
-	self assert: presenter layersPresenter layerMorph geometry notNil
+	self assert: presenter layersPresenter flameRuler geometry notNil
 ]
 
 { #category : 'tests - tabs' }
@@ -289,15 +361,15 @@ MMCCoveragePresenterLayersTest >> testGeometryOfTheTabHasOneBandPerNestingLevelO
 	presenter := self newPresenter.
 	presenter selectLayersTab.
 	self
-		assert: presenter layersPresenter layerMorph geometry bandCount
+		assert: presenter layersPresenter flameRuler geometry bandCount
 		equals: 1.
 	presenter showFile: (self fileNamed: 'B.java' of: presenter).
 	self
-		assert: presenter layersPresenter layerMorph geometry bandCount
+		assert: presenter layersPresenter flameRuler geometry bandCount
 		equals: 2.
 	self
 		assert:
-		presenter layersPresenter layerMorph geometry rectangles size
+		presenter layersPresenter flameRuler geometry rectangles size
 		equals: 2
 ]
 
@@ -309,9 +381,9 @@ MMCCoveragePresenterLayersTest >> testGoingBackToAReadableFileAfterAnUnreadableO
 	presenter selectLayersTab.
 	presenter showFile: (self fileNamed: 'C.java' of: presenter).
 	presenter showFile: (self fileNamed: 'B.java' of: presenter).
-	self assert: presenter layersPresenter layerMorph geometry notNil.
+	self assert: presenter layersPresenter flameRuler geometry notNil.
 	self
-		assert: presenter layersPresenter layerMorph geometry bandCount
+		assert: presenter layersPresenter flameRuler geometry bandCount
 		equals: 2
 ]
 
@@ -322,18 +394,54 @@ MMCCoveragePresenterLayersTest >> testHidingATypeRebuildsTheGeometry [
 	presenter := self newPresenter.
 	presenter showFile: (self fileNamed: 'B.java' of: presenter).
 	presenter selectLayersTab.
-	geometry := presenter layersPresenter layerMorph geometry.
+	geometry := presenter layersPresenter flameRuler geometry.
 	self assert: geometry bandCount equals: 2.
 	presenter colorScheme hideType: 'Method'.
 	self
-		deny: presenter layersPresenter layerMorph geometry
+		deny: presenter layersPresenter flameRuler geometry
 		identicalTo: geometry.
 	self
-		assert: presenter layersPresenter layerMorph geometry bandCount
+		assert: presenter layersPresenter flameRuler geometry bandCount
 		equals: 1.
 	self
 		assert: (self layersKeyOf: presenter) first
 		identicalTo: (presenter instVarNamed: 'fileCoverage')
+]
+
+{ #category : 'tests - settings' }
+MMCCoveragePresenterLayersTest >> testHidingATypeWithTheLayersShownUpdatesTheFramesTheLegendAndTheSummary [
+	| presenter rowsBefore names |
+	presenter := self showLayersOfB.
+	rowsBefore := presenter layersPresenter summaryTexts.
+	self assert: (presenter layersPresenter flameRuler layout framesOf: (entities at: 'ClassB')) notEmpty.
+	presenter colorScheme hideType: 'Class'.
+	self assert: (presenter layersPresenter flameRuler layout framesOf: (entities at: 'ClassB')) isEmpty.
+	self assert: (presenter layersPresenter flameRuler layout framesOf: (entities at: 'methodB')) notEmpty.
+	names := presenter layersPresenter legendMorph typeEntries collect: [ :each | each key ].
+	self deny: (names includes: 'Class').
+	self assert: (names includes: 'Method').
+	self assert: presenter layersPresenter summaryTexts equals: presenter layeredSummaryRows.
+	self deny: presenter layersPresenter summaryTexts equals: rowsBefore.
+	presenter colorScheme showType: 'Class'.
+	self assert: (presenter layersPresenter flameRuler layout framesOf: (entities at: 'ClassB')) notEmpty.
+	self assert: ((presenter layersPresenter legendMorph typeEntries collect: [ :each | each key ]) includes: 'Class').
+	"The model row depends on the files computed so far: only the row of the file is back as it was"
+	self assert: presenter layersPresenter summaryTexts last equals: rowsBefore last
+]
+
+{ #category : 'tests - settings' }
+MMCCoveragePresenterLayersTest >> testInvalidateLayersMakesTheNextRefreshRebuildTheGeometry [
+	| presenter geometry |
+	presenter := self showLayersOfB.
+	geometry := presenter layersPresenter flameRuler geometry.
+	presenter refreshLayers.
+	self assert: presenter layersPresenter flameRuler geometry identicalTo: geometry.
+	presenter invalidateLayers.
+	self deny: presenter isLayersKeyCurrent.
+	self assert: (self layersKeyOf: presenter) isNil.
+	presenter refreshLayers.
+	self deny: presenter layersPresenter flameRuler geometry identicalTo: geometry.
+	self assert: presenter isLayersKeyCurrent
 ]
 
 { #category : 'tests - behaviour' }
@@ -343,10 +451,10 @@ MMCCoveragePresenterLayersTest >> testLayerClickedDoesNotRebuildTheGeometry [
 	presenter := self newPresenter.
 	presenter showFile: (self fileNamed: 'B.java' of: presenter).
 	presenter selectLayersTab.
-	geometry := presenter layersPresenter layerMorph geometry.
+	geometry := presenter layersPresenter flameRuler geometry.
 	presenter layerClicked: (entities at: 'methodB').
 	self
-		assert: presenter layersPresenter layerMorph geometry
+		assert: presenter layersPresenter flameRuler geometry
 		identicalTo: geometry
 ]
 
@@ -363,7 +471,7 @@ MMCCoveragePresenterLayersTest >> testLayerClickedMovesTheEmphasisFromOneEntityT
 		assert: presenter treePresenter selection selectedItem
 		identicalTo: (entities at: 'ClassB').
 	self
-		assert: presenter layersPresenter layerMorph emphasizedEntity
+		assert: presenter layersPresenter flameRuler emphasizedEntity
 		identicalTo: (entities at: 'ClassB')
 ]
 
@@ -382,7 +490,7 @@ MMCCoveragePresenterLayersTest >> testLayerClickedSelectsTheEntityInTheTreeAndPu
 		assert: presenter emphasizedEntityToApply
 		identicalTo: (entities at: 'methodB').
 	self
-		assert: presenter layersPresenter layerMorph emphasizedEntity
+		assert: presenter layersPresenter flameRuler emphasizedEntity
 		identicalTo: (entities at: 'methodB').
 	alphas := self alphasOf: presenter.
 	self assert: (alphas includes: 1.0).
@@ -396,16 +504,8 @@ MMCCoveragePresenterLayersTest >> testLayersPresenterCallbackIsLayerClicked [
 	presenter := self newPresenter.
 	presenter showFile: (self fileNamed: 'B.java' of: presenter).
 	presenter selectLayersTab.
-	presenter layersPresenter layerMorph mouseDown:
-		(MouseButtonEvent new
-			 setType: #mouseDown
-			 position: presenter layersPresenter layerMorph topLeft
-				 + (presenter layersPresenter layerMorph geometry rectanglesOf:
-						  (entities at: 'methodB')) first bounds center
-			 which: 4
-			 buttons: 4
-			 hand: nil
-			 stamp: 0).
+	(presenter layersPresenter flameRuler instVarNamed: 'selectionAction')
+		value: (entities at: 'methodB').
 	self
 		assert: presenter treePresenter selection selectedItem
 		identicalTo: (entities at: 'methodB')
@@ -413,19 +513,22 @@ MMCCoveragePresenterLayersTest >> testLayersPresenterCallbackIsLayerClicked [
 
 { #category : 'tests - behaviour' }
 MMCCoveragePresenterLayersTest >> testMetricsOfTheTabAreTheLayeredSummaryText [
+	"The summary table of the tab shows the rows of the presenter (Layered coverage, Current file)."
 
 	| presenter |
 	presenter := self newPresenter.
 	presenter selectLayersTab.
 	self
-		assert: presenter layersPresenter metricsPresenter text
-		equals: presenter layeredSummaryText.
-	self assert:
-		presenter layersPresenter metricsPresenter text isNotEmpty.
+		assert: presenter layersPresenter summaryTexts
+		equals: presenter layeredSummaryRows.
+	self assert: presenter layeredSummaryRows isNotEmpty.
+	self
+		assert: (presenter layersPresenter summaryTexts collect: #first)
+		equals: #( 'Layered coverage' 'Current file' ).
 	presenter showFile: (self fileNamed: 'B.java' of: presenter).
 	self
-		assert: presenter layersPresenter metricsPresenter text
-		equals: presenter layeredSummaryText
+		assert: presenter layersPresenter summaryTexts
+		equals: presenter layeredSummaryRows
 ]
 
 { #category : 'tests - tabs' }
@@ -435,12 +538,13 @@ MMCCoveragePresenterLayersTest >> testMorphDimmedAlphaFollowsThePresenter [
 	presenter := self newPresenter.
 	presenter selectLayersTab.
 	self
-		assert: presenter layersPresenter layerMorph dimmedAlpha
+		assert: presenter layersPresenter flameRuler dimmedAlpha
 		equals: presenter dimmedAlpha
 ]
 
 { #category : 'tests - tabs' }
 MMCCoveragePresenterLayersTest >> testNotebookHasTheFlatAndTheLayersPages [
+	"The notebook has two pages: the flat text and the layers over the source text."
 
 	| presenter |
 	presenter := self newPresenter.
@@ -460,26 +564,46 @@ MMCCoveragePresenterLayersTest >> testNotebookIsInThePresentersOfTheLayout [
 		(presenter presenters includes: presenter notebookPresenter)
 ]
 
+{ #category : 'tests - settings' }
+MMCCoveragePresenterLayersTest >> testOverridingAColorWithTheLayersShownRebuildsTheFramesAndTheLegend [
+	| presenter before geometry legend |
+	presenter := self showLayersOfB.
+	geometry := presenter layersPresenter flameRuler geometry.
+	before := self frameColorOf: 'methodB' in: presenter.
+	presenter colorScheme overrideAt: 'Method' put: (Color r: 0.1 g: 0.2 b: 0.9).
+	self deny: presenter layersPresenter flameRuler geometry identicalTo: geometry.
+	self deny: (self frameColorOf: 'methodB' in: presenter) equals: before.
+	self
+		assert: (self frameColorOf: 'methodB' in: presenter)
+		equals: (presenter palette colorForType: 'Method' depth: 1).
+	legend := presenter layersPresenter legendMorph typeEntries.
+	self
+		assert: (legend detect: [ :each | each key = 'Method' ]) value
+		equals: (presenter palette colorForType: 'Method' depth: 0)
+]
+
 { #category : 'tests - real window' }
 MMCCoveragePresenterLayersTest >> testRealWindowClickOnARectangleSelectsItsEntityAndPutsItForward [
+	"A click on a frame of the flame ruler selects its entity."
 
-	| presenter morph rect alphas |
+	| presenter ruler frame alphas |
 	presenter := self newPresenter.
 	presenter showFile: (self fileNamed: 'B.java' of: presenter).
 	self withOpenWindowOf: presenter do: [ :window |
 			presenter selectLayersTab.
 			self
 				waitUpTo: 1000
-				until: [ presenter layersPresenter layerMorph geometry notNil ].
-			morph := presenter layersPresenter layerMorph.
-			rect := (morph geometry rectanglesOf: (entities at: 'methodB'))
-				        first.
-			self clickRectangle: rect of: morph.
+				until: [ presenter layersPresenter flameRuler geometry notNil ].
+			ruler := presenter layersPresenter flameRuler.
+			frame := ruler frames detect: [ :each |
+				         each entity == (entities at: 'methodB') ].
+			window adapter widget comeToFront.
+			self clickAt: (ruler boundsOf: frame) center.
 			self
 				assert: presenter treePresenter selection selectedItem
 				identicalTo: (entities at: 'methodB').
 			self
-				assert: morph emphasizedEntity
+				assert: ruler emphasizedEntity
 				identicalTo: (entities at: 'methodB').
 			alphas := self alphasOf: presenter.
 			self assert: (alphas includes: 1.0).
@@ -489,23 +613,24 @@ MMCCoveragePresenterLayersTest >> testRealWindowClickOnARectangleSelectsItsEntit
 { #category : 'tests - real window' }
 MMCCoveragePresenterLayersTest >> testRealWindowClickOnTheClassRectangleSelectsTheClass [
 
-	| presenter morph rect |
+	| presenter ruler frame |
 	presenter := self newPresenter.
 	presenter showFile: (self fileNamed: 'B.java' of: presenter).
 	self withOpenWindowOf: presenter do: [ :window |
 			presenter selectLayersTab.
 			self
 				waitUpTo: 1000
-				until: [ presenter layersPresenter layerMorph geometry notNil ].
-			morph := presenter layersPresenter layerMorph.
-			rect := (morph geometry rectanglesOf: (entities at: 'ClassB'))
-				        first.
-			self clickRectangle: rect of: morph.
+				until: [ presenter layersPresenter flameRuler geometry notNil ].
+			ruler := presenter layersPresenter flameRuler.
+			frame := ruler frames detect: [ :each |
+				         each entity == (entities at: 'ClassB') ].
+			window adapter widget comeToFront.
+			self clickAt: (ruler boundsOf: frame) center.
 			self
 				assert: presenter treePresenter selection selectedItem
 				identicalTo: (entities at: 'ClassB').
 			self
-				assert: morph emphasizedEntity
+				assert: ruler emphasizedEntity
 				identicalTo: (entities at: 'ClassB') ]
 ]
 
@@ -554,23 +679,24 @@ MMCCoveragePresenterLayersTest >> testRealWindowFrameTitleStaysSourceTextOnBothT
 
 { #category : 'tests - real window' }
 MMCCoveragePresenterLayersTest >> testRealWindowMetricsAndGeometryAreShownInTheLayersTab [
+	"The summary table and the flame diagram belong to the Layers page."
 
-	| presenter morph |
+	| presenter ruler |
 	presenter := self newPresenter.
 	self withOpenWindowOf: presenter do: [ :window |
 			presenter selectLayersTab.
 			self
 				waitUpTo: 1000
-				until: [ presenter layersPresenter layerMorph geometry notNil ].
-			morph := presenter layersPresenter layerMorph.
-			self assert: morph isInWorld.
-			self assert: morph extent > (0 @ 0).
+				until: [ presenter layersPresenter flameRuler geometry notNil ].
 			self
-				assert: presenter layersPresenter metricsPresenter text
-				equals: presenter layeredSummaryText.
+				assert: presenter layersPresenter summaryTexts
+				equals: presenter layeredSummaryRows.
 			self assert:
-				presenter layersPresenter metricsPresenter adapter widget
-					isInWorld ]
+				(presenter layersPresenter summaryPresenters allSatisfy: [ :cells |
+					 cells allSatisfy: [ :each | each adapter widget isInWorld ] ]).
+			ruler := presenter layersPresenter flameRuler.
+			self assert: ruler isInWorld.
+			self assert: ruler extent > (0 @ 0) ]
 ]
 
 { #category : 'tests - real window' }
@@ -584,7 +710,7 @@ MMCCoveragePresenterLayersTest >> testRealWindowOpensOnFlatAndLayersWaitsForItsT
 			presenter selectLayersTab.
 			self waitUpTo: 1000 until: [ (self layersKeyOf: presenter) notNil ].
 			self assert: (self layersKeyOf: presenter) notNil.
-			self assert: presenter layersPresenter layerMorph geometry notNil ]
+			self assert: presenter layersPresenter flameRuler geometry notNil ]
 ]
 
 { #category : 'tests - real window' }
@@ -616,8 +742,8 @@ MMCCoveragePresenterLayersTest >> testRealWindowTheTreeSelectionMovesTheEmphasis
 			presenter selectLayersTab.
 			self
 				waitUpTo: 1000
-				until: [ presenter layersPresenter layerMorph geometry notNil ].
-			morph := presenter layersPresenter layerMorph.
+				until: [ presenter layersPresenter flameRuler geometry notNil ].
+			morph := presenter layersPresenter flameRuler.
 			presenter selectEntityInTree: (entities at: 'methodB').
 			self
 				assert: morph emphasizedEntity
@@ -636,7 +762,7 @@ MMCCoveragePresenterLayersTest >> testRealWindowUnreadableFileOnLayersTabDoesNot
 			presenter selectLayersTab.
 			presenter showFile: (self fileNamed: 'C.java' of: presenter).
 			self waitUpTo: 300 until: [ false ].
-			self assert: presenter layersPresenter layerMorph geometry isNil.
+			self assert: presenter layersPresenter flameRuler geometry isNil.
 			presenter showFile: (self fileNamed: 'D.java' of: presenter).
 			self waitUpTo: 300 until: [ false ].
 			self assert: presenter isLayersTabSelected ]
@@ -648,12 +774,12 @@ MMCCoveragePresenterLayersTest >> testRefreshLayersAgainKeepsTheGeometry [
 	| presenter geometry key |
 	presenter := self newPresenter.
 	presenter selectLayersTab.
-	geometry := presenter layersPresenter layerMorph geometry.
+	geometry := presenter layersPresenter flameRuler geometry.
 	key := self layersKeyOf: presenter.
 	presenter refreshLayers.
 	presenter refreshLayers.
 	self
-		assert: presenter layersPresenter layerMorph geometry
+		assert: presenter layersPresenter flameRuler geometry
 		identicalTo: geometry.
 	self assert: (self layersKeyOf: presenter) identicalTo: key
 ]
@@ -665,11 +791,14 @@ MMCCoveragePresenterLayersTest >> testRefreshLayersAlwaysRefreshesTheMetrics [
 	| presenter |
 	presenter := self newPresenter.
 	presenter selectLayersTab.
-	presenter layersPresenter metricsText: 'stale'.
+	presenter layersPresenter showSummaryRows: #(  ).
+	self
+		assert: presenter layersPresenter summaryTexts first last
+		equals: ''.
 	presenter refreshLayers.
 	self
-		assert: presenter layersPresenter metricsPresenter text
-		equals: presenter layeredSummaryText
+		assert: presenter layersPresenter summaryTexts
+		equals: presenter layeredSummaryRows
 ]
 
 { #category : 'tests - tabs' }
@@ -682,7 +811,7 @@ MMCCoveragePresenterLayersTest >> testRefreshLayersDoesNothingWhileFlatIsSelecte
 	presenter refreshHighlights.
 	presenter showFile: (self fileNamed: 'B.java' of: presenter).
 	self assert: (self layersKeyOf: presenter) isNil.
-	self assert: presenter layersPresenter layerMorph geometry isNil
+	self assert: presenter layersPresenter flameRuler geometry isNil
 ]
 
 { #category : 'tests - tabs' }
@@ -705,7 +834,7 @@ MMCCoveragePresenterLayersTest >> testSelectingTheLayersTabBuildsTheGeometry [
 	presenter := self newPresenter.
 	presenter selectLayersTab.
 	coverage := presenter instVarNamed: 'fileCoverage'.
-	geometry := presenter layersPresenter layerMorph geometry.
+	geometry := presenter layersPresenter flameRuler geometry.
 	self assert: geometry notNil.
 	self assert: geometry profile identicalTo: coverage layerProfile.
 	self
@@ -724,7 +853,7 @@ MMCCoveragePresenterLayersTest >> testSelectingTheLayersTabOnAnUnreadableFileDoe
 	presenter showFile: (self fileNamed: 'C.java' of: presenter).
 	presenter selectLayersTab.
 	self assert: presenter isLayersTabSelected.
-	self assert: presenter layersPresenter layerMorph geometry isNil
+	self assert: presenter layersPresenter flameRuler geometry isNil
 ]
 
 { #category : 'tests - tabs' }
@@ -734,17 +863,17 @@ MMCCoveragePresenterLayersTest >> testSelectionAloneDoesNotChangeTheKeyNorTheGeo
 	presenter := self newPresenter.
 	presenter showFile: (self fileNamed: 'B.java' of: presenter).
 	presenter selectLayersTab.
-	geometry := presenter layersPresenter layerMorph geometry.
+	geometry := presenter layersPresenter flameRuler geometry.
 	key := self layersKeyOf: presenter.
 	presenter selectEntityInTree: (entities at: 'methodB').
 	self assert: (self layersKeyOf: presenter) identicalTo: key.
 	self
-		assert: presenter layersPresenter layerMorph geometry
+		assert: presenter layersPresenter flameRuler geometry
 		identicalTo: geometry.
 	presenter selectEntityInTree: (entities at: 'ClassB').
 	self assert: (self layersKeyOf: presenter) identicalTo: key.
 	self
-		assert: presenter layersPresenter layerMorph geometry
+		assert: presenter layersPresenter flameRuler geometry
 		identicalTo: geometry
 ]
 
@@ -755,7 +884,7 @@ MMCCoveragePresenterLayersTest >> testSelectionMovesTheEmphasisOfTheLayers [
 	presenter := self newPresenter.
 	presenter showFile: (self fileNamed: 'B.java' of: presenter).
 	presenter selectLayersTab.
-	morph := presenter layersPresenter layerMorph.
+	morph := presenter layersPresenter flameRuler.
 	self assert: morph emphasizedEntity isNil.
 	presenter selectEntityInTree: (entities at: 'methodB').
 	self
@@ -773,12 +902,65 @@ MMCCoveragePresenterLayersTest >> testSwitchingBackToLayersWithoutChangeKeepsThe
 	| presenter geometry |
 	presenter := self newPresenter.
 	presenter selectLayersTab.
-	geometry := presenter layersPresenter layerMorph geometry.
+	geometry := presenter layersPresenter flameRuler geometry.
 	presenter selectFlatTab.
 	presenter selectLayersTab.
 	self
-		assert: presenter layersPresenter layerMorph geometry
+		assert: presenter layersPresenter flameRuler geometry
 		identicalTo: geometry
+]
+
+{ #category : 'tests - settings' }
+MMCCoveragePresenterLayersTest >> testTheKeyIsNotCurrentWhenOneOfItsSettingsDiffersFromTheOneOfTheBuild [
+	"The settings are compared by value (hidden types, overrides, theme, font height), the file and the palette by identity."
+	| presenter key |
+	presenter := self showLayersOfB.
+	key := self layersKeyOf: presenter.
+	#( 3 4 5 6 ) do: [ :index |
+		| changed |
+		changed := key copy.
+		changed at: index put: (index = 6 ifTrue: [ key last + 1 ] ifFalse: [ Object new ]).
+		presenter instVarNamed: 'layersKey' put: changed.
+		self deny: presenter isLayersKeyCurrent description: 'index ' , index printString ].
+	presenter instVarNamed: 'layersKey' put: key copy.
+	self assert: presenter isLayersKeyCurrent.
+	presenter instVarNamed: 'layersKey' put: (key copy at: 1 put: Object new; yourself).
+	self deny: presenter isLayersKeyCurrent.
+	presenter instVarNamed: 'layersKey' put: (key copy at: 2 put: Object new; yourself).
+	self deny: presenter isLayersKeyCurrent
+]
+
+{ #category : 'tests - settings' }
+MMCCoveragePresenterLayersTest >> testTheLayersKeyChangesWithTheOverridesTheHiddenTypesTheThemeAndTheFontHeight [
+	| presenter key |
+	presenter := self newPresenter.
+	presenter showFile: (self fileNamed: 'B.java' of: presenter).
+	key := presenter currentLayersKey.
+	self assert: key size equals: 6.
+	self assert: presenter currentLayersKey equals: key.
+	presenter colorScheme overrideAt: 'Method' put: Color red.
+	self deny: presenter currentLayersKey equals: key.
+	key := presenter currentLayersKey.
+	presenter colorScheme hideType: 'Class'.
+	self deny: presenter currentLayersKey equals: key.
+	key := presenter currentLayersKey.
+	presenter colorScheme showType: 'Class'.
+	self deny: presenter currentLayersKey equals: key.
+	key := presenter currentLayersKey.
+	presenter applyTheme: (presenter theme = #dark ifTrue: [ #light ] ifFalse: [ #dark ]).
+	self deny: presenter currentLayersKey equals: key.
+	self assert: presenter currentLayersKey last equals: MMCFontMetrics fontHeight
+]
+
+{ #category : 'tests - settings' }
+MMCCoveragePresenterLayersTest >> testTheLayersKeyIsNotCurrentBeforeTheFirstBuildAndCurrentAfterIt [
+	| presenter |
+	presenter := self newPresenter.
+	presenter showFile: (self fileNamed: 'B.java' of: presenter).
+	self deny: presenter isLayersKeyCurrent.
+	presenter selectLayersTab.
+	self assert: presenter isLayersKeyCurrent.
+	self assert: (self layersKeyOf: presenter) equals: presenter currentLayersKey
 ]
 
 { #category : 'tests - tabs' }
@@ -803,10 +985,10 @@ MMCCoveragePresenterLayersTest >> testUnreadableFileGivesNoGeometryAndNoError [
 	presenter := self newPresenter.
 	presenter selectLayersTab.
 	presenter showFile: (self fileNamed: 'C.java' of: presenter).
-	self assert: presenter layersPresenter layerMorph geometry isNil.
+	self assert: presenter layersPresenter flameRuler geometry isNil.
 	presenter selectFlatTab.
 	presenter selectLayersTab.
-	self assert: presenter layersPresenter layerMorph geometry isNil
+	self assert: presenter layersPresenter flameRuler geometry isNil
 ]
 
 { #category : 'helpers' }

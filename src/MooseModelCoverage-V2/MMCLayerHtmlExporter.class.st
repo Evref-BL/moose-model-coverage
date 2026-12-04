@@ -1,5 +1,5 @@
 "
-I export the layered coverage view of one file as a single self-contained HTML document (inline CSS and JavaScript, no external dependency, the data in a JSON script element). My pure logic (dataStructure, jsonString, htmlString, exportTo:) uses no Morph and no World, so it is testable headless. The JavaScript draws an icicle chart on a canvas: X is the character position, Y the nesting row, colors come from the palette by type, leaves have a stronger border; a band below shows the nesting depth per character and the fine coverage.
+Exports the Layers tab of a file coverage as one self-contained HTML document (no external resource): the summary table and the legend, then ONE scrolling area with the line numbers, the source text line by line (no wrap) with its background tints (MMCLayerTintPlan), and at its right the vertical flame diagram (one column per nesting level, one rectangle per region from its first to its last line, computed by MMCFlameLayout and serialized: the script does not recompute anything). The colors are the ones of the palette and of the presenter (see summaryRows:, heatColorBlock:, tintColorBlock:, underlineColorBlock:, dimmedAlpha:). Data: dataStructure / jsonString (NeoJSON asciiOnly); document: htmlString; file: exportTo:, defaultFileReference.
 "
 Class {
 	#name : 'MMCLayerHtmlExporter',
@@ -10,45 +10,64 @@ Class {
 		'fileName',
 		'modelName',
 		'metricsText',
-		'textPreviewSize',
-		'profile'
+		'profile',
+		'summaryRows',
+		'heatColorBlock',
+		'tintColorBlock',
+		'underlineColorBlock',
+		'dimmedAlpha',
+		'flameLayout',
+		'entityTable',
+		'tintPlan'
 	],
 	#category : 'MooseModelCoverage-V2',
 	#package : 'MooseModelCoverage-V2'
 }
 
-{ #category : 'templates' }
+{ #category : 'html' }
 MMCLayerHtmlExporter class >> cssSource [
-	"Answer the style sheet; the theme follows prefers-color-scheme."
+	"Answer the style sheet. The colors of the page come from the palette (theme and colors set by the script as CSS variables), the metrics of the text and of the columns from the Layers tab."
 
-	^ ':root { --bg: #ffffff; --fg: #1d2330; --muted: #5d6677; --leaf: #000000; --line: #c9cfdb; --panel: #f3f5f9; }
-@media (prefers-color-scheme: dark) {
-	:root { --bg: #14171f; --fg: #e4e8f0; --muted: #98a2b5; --leaf: #ffffff; --line: #3a4252; --panel: #1d222d; }
-}
+	^ ':root { --bg: #ffffff; --fg: #1d2330; --accent: #000000; --muted: #5d6677; --line: #c9cfdb; --panel: #f3f5f9; --lh: 21px; --fs: 14px; --lfs: 14px; --colw: 40px; --cols: 1; --vh: 600px; --mono: "Source Code Pro", ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace; }
+:root[data-theme="dark"] { --muted: #98a2b5; --line: #3a4252; --panel: #232a3a; color-scheme: dark; }
 * { box-sizing: border-box; }
-body { margin: 0; padding: 12px 16px; background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+html, body { height: 100%; }
+body { margin: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { flex: none; padding: 8px 12px 4px; }
 h1 { font-size: 18px; margin: 0; word-break: break-all; }
-#model { color: var(--muted); margin-bottom: 8px; }
-.metrics { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
-.metric { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; min-width: 110px; }
-.metric b { display: block; font-size: 16px; }
-.metric span { color: var(--muted); font-size: 12px; }
-pre { margin: 4px 0 10px; white-space: pre-wrap; color: var(--muted); font-size: 12px; }
-#controls { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
-button { background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; padding: 2px 10px; cursor: pointer; font: inherit; }
-button:focus-visible { outline: 2px solid #3b82f6; }
-#status { color: var(--muted); font-size: 12px; margin-left: 8px; }
-#chartBox { width: 100%; border: 1px solid var(--line); background: var(--bg); overflow: hidden; }
-canvas { display: block; cursor: grab; }
-canvas.dragging { cursor: grabbing; }
-#empty { padding: 24px; border: 1px dashed var(--line); color: var(--muted); text-align: center; font-size: 16px; }
-.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0; }
+#model { color: var(--muted); margin-bottom: 6px; }
+table.summary { border-collapse: collapse; margin: 4px 0 8px; font-size: 13px; }
+.summary th, .summary td { border: 1px solid var(--line); padding: 2px 10px; text-align: left; white-space: nowrap; }
+.summary th { background: var(--panel); font-weight: 600; }
+.summary td:first-child { font-weight: 600; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0; }
 .legend .item { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
 .legend .swatch { width: 12px; height: 12px; border: 1px solid var(--line); display: inline-block; }
-.hint { color: var(--muted); font-size: 12px; }
+.legend .title { color: var(--muted); font-size: 12px; }
+#controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 0; font-size: 12px; }
+#controls input[type=range] { vertical-align: middle; width: 120px; }
+button { background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; padding: 2px 10px; cursor: pointer; font: inherit; }
+button:focus-visible { outline: 2px solid #3b82f6; }
+#status { color: var(--muted); }
+.hint { color: var(--muted); font-size: 12px; margin: 2px 0 4px; }
+#empty { padding: 4px 12px; color: var(--muted); }
+#viewer { flex: 1 1 auto; min-height: 200px; overflow: auto; border-top: 1px solid var(--line); position: relative; }
+#content { display: flex; width: max-content; min-width: 100%; }
+#gutter { position: sticky; left: 0; z-index: 3; flex: none; margin: 0; padding: 0 8px; text-align: right; color: var(--muted); background: var(--bg); border-right: 1px solid var(--line); font: var(--fs)/var(--lh) var(--mono); user-select: none; }
+#code { position: relative; flex: 1 0 auto; padding: 0 12px; }
+#lines { font: var(--fs)/var(--lh) var(--mono); white-space: pre; tab-size: 4; }
+.l { height: var(--lh); }
+#marks { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.m { position: absolute; left: 0; right: 0; border: 2px solid var(--accent); }
+.m::before { content: ""; position: absolute; inset: 0; background: var(--accent); opacity: 0.15; }
+#flame { position: sticky; right: 0; z-index: 3; flex: none; width: calc(var(--colw) * var(--cols)); background: var(--bg); border-left: 1px solid var(--line); user-select: none; cursor: pointer; }
+.f { position: absolute; width: var(--colw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35); }
+.f.leaf { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35), inset 0 0 0 2px rgba(255, 255, 255, 0.7); }
+.f.acc, .f.leaf.acc { box-shadow: inset 0 0 0 2px var(--accent); }
+.n { display: none; position: sticky; top: 2px; width: var(--colw); max-height: min(calc(100% - 4px), calc(var(--vh) - 4px)); writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--lfs); line-height: var(--colw); text-align: start; pointer-events: none; }
+#flame.names .n { display: block; }
 #tooltip { position: fixed; z-index: 10; pointer-events: none; max-width: 520px; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 12px; white-space: pre-wrap; word-break: break-all; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); }
-[hidden] { display: none !important; }
-'
+[hidden] { display: none !important; }'
 ]
 
 { #category : 'instance creation' }
@@ -63,9 +82,9 @@ MMCLayerHtmlExporter class >> for: aFileCoverage palette: aPalette fileName: aFi
 		  metricsText: aMetricsText
 ]
 
-{ #category : 'templates' }
+{ #category : 'html' }
 MMCLayerHtmlExporter class >> htmlTemplate [
-	"Answer the HTML document with the placeholders {{TITLE}}, {{CSS}}, {{JSON}} and {{JS}}."
+	"Answer the HTML document with the placeholders {{TITLE}}, {{CSS}}, {{JSON}} and {{JS}}: the summary table and the legend above, then one scrolling area holding the line numbers, the source text (line by line, no wrap) and the vertical flame diagram at its right."
 
 	^ '<!DOCTYPE html>
 <html lang="en">
@@ -73,325 +92,290 @@ MMCLayerHtmlExporter class >> htmlTemplate [
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{TITLE}}</title>
-<style>
-{{CSS}}
-</style>
+<style>{{CSS}}</style>
 </head>
 <body>
 <header>
 <h1 id="file"></h1>
 <div id="model"></div>
-<div id="metrics" class="metrics"></div>
-<pre id="metricsText"></pre>
-</header>
-<main>
-<div id="empty" hidden>no covered region</div>
-<div id="controls">
-<button id="zoomIn" type="button" title="Zoom in">+</button>
-<button id="zoomOut" type="button" title="Zoom out">-</button>
-<button id="reset" type="button" title="Show the whole file">Reset zoom</button>
-<span id="status" aria-live="polite"></span>
-</div>
-<div id="chartBox">
-<canvas id="chart" role="img" aria-label="Layered coverage chart: rows are nesting levels, the horizontal axis is the character position of the file, the band below is the nesting depth per character">Layered coverage chart (canvas not supported by this browser).</canvas>
-</div>
+<table id="summary" class="summary"></table>
 <div id="legend" class="legend"></div>
-<p class="hint">Wheel: zoom. Drag: pan. Click a region: highlight its entity (click again or on the background to clear). Double click: reset zoom. Thick border: leaf region. Band: nesting depth per character (cold = shallow, hot = deep); green strip: fine coverage.</p>
-</main>
+<div id="controls"><label>Column width <input id="colw" type="range" step="1"> <span id="colwValue"></span></label><button id="clear" type="button" title="Remove the highlight">Clear highlight</button><span id="status" aria-live="polite"></span></div>
+<p class="hint">Click a frame: highlight its lines (click again or elsewhere in the diagram to clear). Cursor in the text: the frames covering its line are put forward. White inner border: leaf. Hover a frame for its details.</p>
+</header>
+<div id="empty" hidden>no covered region</div>
+<div id="viewer"><div id="content"><pre id="gutter" aria-hidden="true"></pre><div id="code"><div id="marks"></div><div id="lines"></div></div><div id="flame" role="img" aria-label="Flame diagram: one column per nesting level, one rectangle per entity from its first to its last line"></div></div></div>
 <div id="tooltip" role="tooltip" hidden></div>
 <script type="application/json" id="data">{{JSON}}</script>
-<script>
-{{JS}}
-</script>
+<script>{{JS}}</script>
 </body>
-</html>
-'
+</html>'
 ]
 
-{ #category : 'templates' }
-MMCLayerHtmlExporter class >> javascriptDrawing [
-	"Answer the JavaScript drawing functions (inside the function of javascriptSource)."
-
-	^ 'var colors = { leaf: "#000000", bg: "#ffffff" };
-function dimmed(l) { return selected !== null && l.entityName !== selected; }
-function drawLayer(l, scale) {
-	var x0 = (l.first - 1 - view.start) * scale, x1 = (l.last - view.start) * scale;
-	if (x1 < 0 || x0 > width) { return; }
-	var cx0 = Math.max(x0, 0), cx1 = Math.min(x1, width);
-	var rw = Math.max(cx1 - cx0, 1), y = l.row * ROW_H;
-	ctx.globalAlpha = dimmed(l) ? 0.2 : 1;
-	ctx.fillStyle = l.color;
-	ctx.fillRect(cx0, y, rw, ROW_H - 1);
-	if (rw > 3) {
-		ctx.lineWidth = l.isLeaf ? 2 : 1;
-		ctx.strokeStyle = l.isLeaf ? colors.leaf : colors.bg;
-		ctx.strokeRect(cx0 + 0.5, y + 0.5, rw - 1, ROW_H - 2);
-	}
-	if (rw > 50) {
-		ctx.save();
-		ctx.beginPath(); ctx.rect(cx0, y, rw, ROW_H - 1); ctx.clip();
-		ctx.fillStyle = textColorFor(l.color);
-		ctx.fillText(l.short, cx0 + 4, y + ROW_H / 2);
-		ctx.restore();
-	}
-}
-function drawBand(scale) {
-	var y0 = bandTop();
-	for (var i = 0; i < segments.length; i++) {
-		var s = segments[i];
-		var x0 = (s.first - 1 - view.start) * scale, x1 = (s.last - view.start) * scale;
-		if (x1 < 0 || x0 > width) { continue; }
-		var cx0 = Math.max(x0, 0), rw = Math.max(Math.min(x1, width) - cx0, 1);
-		ctx.fillStyle = heatColor(s.depth);
-		ctx.fillRect(cx0, y0, rw, BAND_H);
-		if (s.fine) {
-			ctx.fillStyle = "#22a559";
-			ctx.fillRect(cx0, y0 + BAND_H + 2, rw, FINE_H);
-		}
-	}
-}
-function updateStatus() {
-	var a = Math.floor(view.start) + 1, b = Math.min(size, Math.ceil(view.end));
-	document.getElementById("status").textContent = "characters " + a + " - " + b + " of " + size;
-}
-function draw() {
-	var h = totalHeight();
-	colors = { leaf: css("--leaf"), bg: css("--bg") };
-	ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-	ctx.clearRect(0, 0, width, h);
-	ctx.font = "12px system-ui, sans-serif";
-	ctx.textBaseline = "middle";
-	var scale = width / (view.end - view.start);
-	for (var i = 0; i < layers.length; i++) { drawLayer(layers[i], scale); }
-	ctx.globalAlpha = 1;
-	drawBand(scale);
-	updateStatus();
-}
-function resize() {
-	width = Math.max(document.getElementById("chartBox").clientWidth, 200);
-	dpr = window.devicePixelRatio || 1;
-	var h = totalHeight();
-	canvas.width = Math.round(width * dpr);
-	canvas.height = Math.round(h * dpr);
-	canvas.style.width = width + "px";
-	canvas.style.height = h + "px";
-	draw();
-}
-'
-]
-
-{ #category : 'templates' }
+{ #category : 'html' }
 MMCLayerHtmlExporter class >> javascriptEvents [
-	"Answer the JavaScript interaction functions: hit test, tooltip, zoom, pan, selection (inside the function of javascriptSource)."
+	"Answer the JavaScript interactions: tooltip, click on a frame, cursor in the text, column width, and the start (inside the function of javascriptSource)."
 
-	^ 'function hit(x, y) {
-	var c = charAtX(x);
-	if (y >= 0 && y < (maxRow + 1) * ROW_H) {
-		var row = Math.floor(y / ROW_H);
-		var l = row <= maxRow ? findIn(rowIndex[row], c) : null;
-		return l ? { kind: "layer", item: l } : null;
-	}
-	if (y >= bandTop() && y <= bandTop() + BAND_H + FINE_H + 2) {
-		var s = findIn(segments, c);
-		return s ? { kind: "segment", item: s } : null;
-	}
-	return null;
+	^ 'function frameOf(target) {
+	var node = target.closest ? target.closest(".f") : null;
+	return node ? frames[Number(node.getAttribute("data-i"))] : null;
 }
-function describe(h) {
-	var it = h.item, n = it.last - it.first + 1, lines = [];
-	if (h.kind === "layer") {
-		lines.push(it.entityName, "type: " + (it.typeName || "unknown"));
-		lines.push("characters " + it.first + " - " + it.last + " (" + n + ")");
-		lines.push("lines " + it.firstLine + " - " + it.lastLine);
-		lines.push("depth: " + it.depth, "leaf: " + (it.isLeaf ? "yes" : "no"));
-	} else {
-		lines.push("characters " + it.first + " - " + it.last + " (" + n + ")");
-		lines.push("depth: " + it.depth, "fine coverage: " + (it.fine ? "yes" : "no"));
+function lineOfNode(node) {
+	while (node && node !== linesEl) {
+		if (node.nodeType === 1 && node.getAttribute("data-n")) { return Number(node.getAttribute("data-n")); }
+		node = node.parentNode;
 	}
-	return lines.join("\n");
+	return 0;
 }
 function showTip(e) {
-	var rect = canvas.getBoundingClientRect(), h = hit(e.clientX - rect.left, e.clientY - rect.top);
-	if (!h || dragging) { tip.hidden = true; return; }
-	tip.textContent = describe(h);
+	var f = frameOf(e.target);
+	if (!f) { tip.hidden = true; return; }
+	tip.textContent = describe(f);
 	tip.hidden = false;
-	tip.style.left = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8) + "px";
-	tip.style.top = Math.min(e.clientY + 14, window.innerHeight - tip.offsetHeight - 8) + "px";
+	var x = e.clientX + 14, y = e.clientY + 14;
+	if (x + tip.offsetWidth > window.innerWidth - 8) { x = e.clientX - tip.offsetWidth - 14; }
+	if (y + tip.offsetHeight > window.innerHeight - 8) { y = window.innerHeight - tip.offsetHeight - 8; }
+	tip.style.left = Math.max(4, x) + "px";
+	tip.style.top = Math.max(4, y) + "px";
 }
-function zoomAt(x, factor) {
-	var span = view.end - view.start, pos = view.start + x * span / width;
-	var next = Math.max(Math.min(size, 20), Math.min(size, span * factor));
-	view.start = pos - (x / width) * next;
-	view.end = view.start + next;
-	clampView(); draw();
+function cursorMoved() {
+	var sel = window.getSelection();
+	if (!sel || sel.rangeCount === 0) { return; }
+	var range = sel.getRangeAt(0), node = range.startContainer;
+	if (!linesEl.contains(node) || linesEl.children.length === 0) { return; }
+	if (node === linesEl) { node = linesEl.children[Math.min(range.startOffset, linesEl.children.length - 1)]; }
+	var line = lineOfNode(node);
+	if (line === 0 || line === cursorLine) { return; }
+	cursorLine = line;
+	covering = frames.map(function (f) { return line >= f.firstLine && line <= f.lastLine; });
+	deepest = covering.lastIndexOf(true);
+	update();
 }
-canvas.addEventListener("wheel", function (e) {
-	e.preventDefault();
-	zoomAt(e.clientX - canvas.getBoundingClientRect().left, e.deltaY < 0 ? 0.8 : 1.25);
-}, { passive: false });
-canvas.addEventListener("mousedown", function (e) {
-	dragging = { x: e.clientX, start: view.start, span: view.end - view.start, moved: false };
-	canvas.classList.add("dragging");
+function fitViewer() { root.style.setProperty("--vh", viewer.clientHeight + "px"); }
+flameEl.addEventListener("mousemove", showTip);
+flameEl.addEventListener("mouseleave", function () { tip.hidden = true; });
+flameEl.addEventListener("click", function (e) {
+	var f = frameOf(e.target);
+	emphasized = (f && f.entity !== null && f.entity !== emphasized) ? f.entity : null;
+	update();
 });
-window.addEventListener("mousemove", function (e) {
-	if (!dragging) { return; }
-	var dx = e.clientX - dragging.x;
-	if (Math.abs(dx) > 3) { dragging.moved = true; }
-	view.start = dragging.start - dx * dragging.span / width;
-	view.end = view.start + dragging.span;
-	clampView(); draw();
-});
-window.addEventListener("mouseup", function (e) {
-	if (!dragging) { return; }
-	var moved = dragging.moved, rect = canvas.getBoundingClientRect();
-	dragging = null;
-	canvas.classList.remove("dragging");
-	if (moved) { return; }
-	var h = hit(e.clientX - rect.left, e.clientY - rect.top);
-	selected = (h && h.kind === "layer" && h.item.entityName !== selected) ? h.item.entityName : null;
-	draw();
-});
-canvas.addEventListener("mousemove", showTip);
-canvas.addEventListener("mouseleave", function () { tip.hidden = true; });
-'
-]
-
-{ #category : 'templates' }
-MMCLayerHtmlExporter class >> javascriptHeader [
-	"Answer the JavaScript building the header (metrics) and the legend, and starting the chart (inside the function of javascriptSource)."
-
-	^ 'function element(tag, className, text) {
-	var e = document.createElement(tag);
-	if (className) { e.className = className; }
-	if (text !== undefined) { e.textContent = text; }
-	return e;
-}
-function renderHeader() {
-	var m = data.metrics;
-	document.getElementById("file").textContent = data.file || "";
-	document.getElementById("model").textContent = data.model ? "Model: " + data.model : "";
-	document.getElementById("metricsText").textContent = data.metricsText || "";
-	var box = document.getElementById("metrics");
-	[["Characters", size], ["Lines", data.lineCount], ["Covered", fmt(m.coveredPercentage, "%")],
-	 ["Total surface", m.totalSurface], ["Max depth", m.maxDepth], ["Mean depth", fmt(m.meanDepth)],
-	 ["Fine coverage", fmt(m.finePercentage, "%")], ["Fine significant", fmt(m.fineSignificantPercentage, "%")]
-	].forEach(function (p) {
-		var d = element("div", "metric");
-		d.appendChild(element("b", "", String(p[1])));
-		d.appendChild(element("span", "", p[0]));
-		box.appendChild(d);
-	});
-}
-function renderLegend() {
-	var box = document.getElementById("legend");
-	data.types.forEach(function (t) {
-		var item = element("span", "item"), sw = element("span", "swatch");
-		sw.style.background = t.color;
-		item.appendChild(sw);
-		item.appendChild(element("span", "", t.name));
-		box.appendChild(item);
-	});
-}
+document.getElementById("clear").addEventListener("click", function () { emphasized = null; update(); });
+document.addEventListener("selectionchange", cursorMoved);
+window.addEventListener("resize", fitViewer);
 function start() {
 	renderHeader();
-	renderLegend();
-	if (layers.length === 0) {
-		document.getElementById("empty").hidden = false;
-		document.getElementById("chartBox").hidden = true;
-		document.getElementById("controls").hidden = true;
-		return;
-	}
-	document.getElementById("zoomIn").addEventListener("click", function () { zoomAt(width / 2, 0.5); });
-	document.getElementById("zoomOut").addEventListener("click", function () { zoomAt(width / 2, 2); });
-	document.getElementById("reset").addEventListener("click", function () { view.start = 0; view.end = Math.max(size, 1); draw(); });
-	canvas.addEventListener("dblclick", function () { view.start = 0; view.end = Math.max(size, 1); draw(); });
-	window.addEventListener("resize", resize);
-	if (window.matchMedia) {
-		var mq = window.matchMedia("(prefers-color-scheme: dark)");
-		if (mq.addEventListener) { mq.addEventListener("change", draw); }
-	}
-	resize();
+	applyTheme();
+	renderCode();
+	renderFlame();
+	var slider = document.getElementById("colw");
+	slider.min = String(Math.min(8, colw));
+	slider.max = String(Math.max(80, colw));
+	slider.value = String(colw);
+	slider.addEventListener("input", function () { setColumnWidth(Number(slider.value)); });
+	setColumnWidth(colw);
+	fitViewer();
+	update();
 }
 '
 ]
 
-{ #category : 'templates' }
+{ #category : 'html' }
+MMCLayerHtmlExporter class >> javascriptHeader [
+	"Answer the JavaScript building the header: file, model, summary table and legend (inside the function of javascriptSource)."
+
+	^ 'function legendItem(legend, color, label) {
+	var item = element("span", "item"), swatch = element("span", "swatch");
+	swatch.style.background = color;
+	item.appendChild(swatch);
+	item.appendChild(document.createTextNode(label));
+	legend.appendChild(item);
+}
+function renderHeader() {
+	document.getElementById("file").textContent = data.file || "";
+	document.getElementById("model").textContent = data.model ? "Model: " + data.model : "";
+	var table = document.getElementById("summary"), head = element("tr");
+	data.summary.columns.forEach(function (c) { head.appendChild(element("th", "", c)); });
+	table.appendChild(head);
+	data.summary.rows.forEach(function (row) {
+		var tr = element("tr");
+		row.forEach(function (cell) { tr.appendChild(element("td", "", cell)); });
+		table.appendChild(tr);
+	});
+	var legend = document.getElementById("legend");
+	if (data.types.length > 0) { legend.appendChild(element("span", "title", "Types (frames)")); }
+	data.types.forEach(function (t) { legendItem(legend, t.color, t.name); });
+	legend.appendChild(element("span", "title", "Depth (text)"));
+	data.tintStyles.forEach(function (st) {
+		if (st.depth === 0) { legendItem(legend, st.color, "uncovered"); }
+	});
+	data.depths.forEach(function (d) { legendItem(legend, d.color, String(d.depth)); });
+	legend.appendChild(element("span", "title", "Underline: fine coverage"));
+	document.getElementById("empty").hidden = frames.length > 0;
+}
+'
+]
+
+{ #category : 'html' }
 MMCLayerHtmlExporter class >> javascriptHelpers [
 	"Answer the JavaScript state and helper functions (inside the function of javascriptSource)."
 
 	^ 'var data = JSON.parse(document.getElementById("data").textContent);
-var layers = data.layers, segments = data.segments, size = data.size;
-var canvas = document.getElementById("chart"), ctx = canvas.getContext("2d");
-var tip = document.getElementById("tooltip");
-var ROW_H = 20, BAND_H = 26, FINE_H = 6, GAP = 10;
-var view = { start: 0, end: Math.max(size, 1) };
-var selected = null, width = 300, dpr = 1, dragging = null;
-var rowIndex = [], maxRow = -1;
-layers.forEach(function (l) { if (l.row > maxRow) { maxRow = l.row; } });
-for (var r = 0; r <= maxRow; r++) { rowIndex.push([]); }
-layers.forEach(function (l) {
-	var base = l.entityName.split("(")[0];
-	l.short = base.split(/::|[.]/).pop() || base;
-	rowIndex[l.row].push(l);
-});
-rowIndex.forEach(function (a) { a.sort(function (p, q) { return p.first - q.first || q.last - p.last; }); });
-segments.sort(function (p, q) { return p.first - q.first; });
-function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
-function isDark() { return !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches); }
-function lastAtOrBefore(arr, c) {
-	var lo = 0, hi = arr.length - 1, res = -1;
-	while (lo <= hi) {
-		var mid = (lo + hi) >> 1;
-		if (arr[mid].first <= c) { res = mid; lo = mid + 1; } else { hi = mid - 1; }
-	}
-	return res;
-}
-function findIn(arr, c) {
-	var i = lastAtOrBefore(arr, c), n = 0;
-	while (i >= 0 && n < 32) {
-		if (arr[i].last >= c) { return arr[i]; }
-		i--; n++;
-	}
-	return null;
+var L = data.layout, T = data.theme, frames = data.frames, entities = data.entities;
+var lines = data.lines, starts = data.lineStarts, tints = data.tints;
+var root = document.documentElement;
+var viewer = document.getElementById("viewer"), flameEl = document.getElementById("flame");
+var linesEl = document.getElementById("lines"), marksEl = document.getElementById("marks");
+var tip = document.getElementById("tooltip"), statusEl = document.getElementById("status");
+var colw = L.columnWidth, emphasized = null, cursorLine = 0, covering = null, deepest = -1, frameEls = [];
+
+function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function element(tag, className, text) {
+	var e = document.createElement(tag);
+	if (className) { e.className = className; }
+	if (text !== undefined) { e.textContent = text; }
+	return e;
 }
 function textColorFor(hex) {
 	var n = parseInt(hex.slice(1), 16);
 	var lum = 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
 	return lum > 150 ? "#111111" : "#ffffff";
 }
-function heatColor(depth) {
-	var t = Math.min(1, depth / Math.max(1, data.metrics.maxDepth));
-	return "hsl(" + Math.round(210 - 210 * t) + ",70%," + (isDark() ? "45%" : "55%") + ")";
+function entityOf(f) { return f.entity === null ? null : entities[f.entity]; }
+function describe(f) {
+	var e = entityOf(f);
+	return (e ? e.name : "?") + " (" + (e ? e.type : "?") + ")\nLines " + f.firstLine + "-" + f.lastLine
+		+ "\nInterval " + f.first + "-" + f.last + ", " + f.characters + " characters"
+		+ "\nDepth " + f.depth + ", leaf: " + (f.leaf ? "yes" : "no");
 }
-function fmt(v, suffix) {
-	if (v === null || v === undefined) { return "n/a"; }
-	return (Math.round(v * 10) / 10) + (suffix || "");
+function sliceChars(chars, a, b) { return typeof chars === "string" ? chars.slice(a, b) : chars.slice(a, b).join(""); }
+'
+]
+
+{ #category : 'html' }
+MMCLayerHtmlExporter class >> javascriptSource [
+	"Answer the whole JavaScript program, in one function in strict mode."
+
+	^ '(function () {"use strict";' , self javascriptHelpers
+	  , self javascriptView , self javascriptHeader
+	  , self javascriptEvents , 'start();})();'
+]
+
+{ #category : 'html' }
+MMCLayerHtmlExporter class >> javascriptView [
+	"Answer the JavaScript functions drawing the page: theme, text with its tints, flame diagram, highlight (inside the function of javascriptSource)."
+
+	^ 'function applyTheme() {
+	root.setAttribute("data-theme", T.name);
+	var s = root.style;
+	s.setProperty("--bg", T.background);
+	s.setProperty("--fg", T.foreground);
+	s.setProperty("--accent", T.accent);
+	s.setProperty("--lh", L.lineHeight + "px");
+	s.setProperty("--fs", L.fontSize + "px");
+	s.setProperty("--lfs", Math.round(L.labelFontHeight * 0.82) + "px");
+	s.setProperty("--cols", String(L.columnCount));
+	var css = "";
+	data.tintStyles.forEach(function (st, k) {
+		css += ".s" + k + "{background:" + st.color
+			+ (st.underline ? ";text-decoration:underline;text-decoration-color:" + st.underline + ";text-decoration-thickness:2px;text-underline-offset:3px" : "") + "}";
+	});
+	document.head.appendChild(element("style", "", css));
 }
-function bandTop() { return (maxRow + 1) * ROW_H + GAP; }
-function totalHeight() { return bandTop() + BAND_H + FINE_H + 6; }
-function charAtX(x) { return Math.floor(view.start + x * (view.end - view.start) / width) + 1; }
-function clampView() {
-	var span = view.end - view.start;
-	if (view.start < 0) { view.start = 0; view.end = span; }
-	if (view.end > size) { view.end = size; view.start = size - span; }
+function renderCode() {
+	var parts = [], numbers = [], ti = 0;
+	for (var i = 0; i < lines.length; i++) {
+		var text = lines[i], start = starts[i];
+		var chars = /[\ud800-\udfff]/.test(text) ? Array.from(text) : text;
+		var n = chars.length, end = start + n - 1, html = "", pos = start;
+		if (n > 0) {
+			while (ti < tints.length && tints[ti][1] < start) { ti++; }
+			for (var j = ti; j < tints.length && tints[j][0] <= end && pos <= end; j++) {
+				var a = Math.max(tints[j][0], pos), b = Math.min(tints[j][1], end);
+				if (b < a) { continue; }
+				if (a > pos) { html += esc(sliceChars(chars, pos - start, a - start)); }
+				html += "<span class=\"s" + tints[j][2] + "\">" + esc(sliceChars(chars, a - start, b - start + 1)) + "</span>";
+				pos = b + 1;
+			}
+			if (pos <= end) { html += esc(sliceChars(chars, pos - start, n)); }
+		}
+		parts.push("<div class=\"l\" data-n=\"" + (i + 1) + "\">" + html + "</div>");
+		numbers.push(i + 1);
+	}
+	linesEl.innerHTML = parts.join("");
+	document.getElementById("gutter").textContent = numbers.join("\n");
+}
+function frameBox(f) {
+	return "top:" + ((f.firstLine - 1) * L.lineHeight) + "px;height:" + ((f.lastLine - f.firstLine + 1) * L.lineHeight) + "px";
+}
+function renderFlame() {
+	var html = [];
+	frames.forEach(function (f, k) {
+		var e = entityOf(f);
+		html.push("<div class=\"f" + (f.leaf ? " leaf" : "") + "\" data-i=\"" + k + "\" style=\"left:calc(var(--colw) * " + (f.column - 1) + ");" + frameBox(f)
+			+ ";background:" + f.color + ";color:" + textColorFor(f.color) + "\"><span class=\"n\">" + esc(e ? e.short : "?") + "</span></div>");
+	});
+	flameEl.innerHTML = html.join("");
+	frameEls = Array.prototype.slice.call(flameEl.children);
+}
+function statusText() {
+	var parts = [];
+	if (emphasized !== null) {
+		var e = entities[emphasized], n = frames.filter(function (f) { return f.entity === emphasized; }).length;
+		parts.push("Highlighted: " + e.name + " (" + e.type + ", " + n + (n === 1 ? " region)" : " regions)"));
+	}
+	if (cursorLine > 0) { parts.push("Line " + cursorLine); }
+	return parts.join(" - ");
+}
+function update() {
+	var marks = [];
+	frames.forEach(function (f, k) {
+		var alpha = 1, accent = false;
+		if (emphasized !== null) {
+			accent = f.entity === emphasized;
+			alpha = accent ? 1 : L.dimmedAlpha;
+		} else if (covering !== null) {
+			alpha = covering[k] ? 1 : L.cursorAlpha;
+			accent = k === deepest;
+		}
+		frameEls[k].style.opacity = alpha === 1 ? "" : String(alpha);
+		frameEls[k].classList.toggle("acc", accent);
+		if (emphasized !== null && accent) { marks.push("<div class=\"m\" style=\"" + frameBox(f) + "\"></div>"); }
+	});
+	marksEl.innerHTML = marks.join("");
+	statusEl.textContent = statusText();
+}
+function setColumnWidth(w) {
+	colw = w;
+	root.style.setProperty("--colw", w + "px");
+	flameEl.classList.toggle("names", w >= L.labelFontHeight + 2);
+	document.getElementById("colwValue").textContent = w + " px";
 }
 '
 ]
 
-{ #category : 'templates' }
-MMCLayerHtmlExporter class >> javascriptSource [
-	"Answer the whole JavaScript program, in one function in strict mode."
+{ #category : 'data' }
+MMCLayerHtmlExporter >> cssColorFor: aColor [
+	"Answer aColor as CSS: #rrggbb when opaque, else rgba(r,g,b,alpha)."
 
-	^ '(function () {
-"use strict";
-' , self javascriptHelpers , self javascriptDrawing
-	  , self javascriptEvents , self javascriptHeader , 'start();
-})();'
+	| alpha |
+	alpha := aColor alpha.
+	alpha >= 1 ifTrue: [ ^ '#' , aColor asHexString asLowercase ].
+	^ String streamContents: [ :stream |
+			  stream
+				  nextPutAll: 'rgba(';
+				  print: (aColor red * 255) rounded;
+				  nextPut: $,;
+				  print: (aColor green * 255) rounded;
+				  nextPut: $,;
+				  print: (aColor blue * 255) rounded;
+				  nextPut: $,;
+				  print: (alpha * 100) rounded / 100.0;
+				  nextPut: $) ]
 ]
 
 { #category : 'data' }
 MMCLayerHtmlExporter >> dataStructure [
-	"Answer the pure data (Dictionary, Array, String, Number, Boolean, nil) describing the layered view: model, file, size, lineCount, metrics, types, layers, segments, and text when includeText: asked for some."
+	"Answer the pure data (Dictionary, Array, String, Number, Boolean, nil) describing the layered view, the same one as the Layers tab of Pharo: model, file, metricsText, size, lineCount, metrics, theme, layout (line height, column width...), summary (columns and rows of the table), types and depths (the legend), entities (name, short, type), frames (the rectangles of the vertical flame diagram, computed by MMCFlameLayout), tintStyles and tints (the background of the text: [first, last, index in tintStyles]), lines and lineStarts (the text, line by line)."
 
 	| data |
 	data := Dictionary new.
@@ -402,14 +386,17 @@ MMCLayerHtmlExporter >> dataStructure [
 		at: 'size' put: profile size;
 		at: 'lineCount' put: fileCoverage lineCount;
 		at: 'metrics' put: self metricsData;
+		at: 'theme' put: self themeData;
+		at: 'layout' put: self layoutData;
+		at: 'summary' put: self summaryData;
 		at: 'types' put: self typesData;
-		at: 'layers' put: self layersData;
-		at: 'segments' put: self segmentsData.
-	textPreviewSize > 0 ifTrue: [
-			data
-				at: 'text'
-				put:
-				(fileCoverage text first: (textPreviewSize min: profile size)) ].
+		at: 'depths' put: self depthsData;
+		at: 'entities' put: self entitiesData;
+		at: 'frames' put: self framesData;
+		at: 'tintStyles' put: self tintStylesData;
+		at: 'tints' put: self tintsData;
+		at: 'lines' put: self linesData;
+		at: 'lineStarts' put: self lineStartsData.
 	^ data
 ]
 
@@ -418,6 +405,42 @@ MMCLayerHtmlExporter >> defaultFileReference [
 	"Answer the default target: a file in the temporary folder, named after the file."
 
 	^ FileLocator temp / ('mmc-layers-' , self sanitizedName , '.html')
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> depthsData [
+	"Answer the depth part of the legend: one Dictionary (depth, color) per depth from 1 to the maximum depth (6 at most), like the legend of the Layers tab."
+
+	^ (1 to: (profile maxDepth min: 6)) collect: [ :depth |
+			  Dictionary new
+				  at: 'depth' put: depth;
+				  at: 'color'
+				  put: (self cssColorFor: (self heatColorForDepth: depth));
+				  yourself ]
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> dimmedAlpha: aNumber [
+	"Alpha of the frames of the other entities while one is emphasized (MMCCoveragePresenter>>dimmedAlpha)."
+
+	dimmedAlpha := aNumber
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> entitiesData [
+	"Answer one Dictionary per entity of the frames, in the order of entityTable: name (the mooseName), short (the name written in the rectangle) and type."
+
+	| result |
+	result := Array new: self entityTable size.
+	self entityTable keysAndValuesDo: [ :entity :index |
+			result at: index + 1 put: (Dictionary new
+					 at: 'name' put: (self entityNameOf: entity);
+					 at: 'short' put: (self shortNameOf: entity);
+					 at: 'type'
+					 put:
+						 (self typeNameOf: entity ifNone: [ entity class name asString ]);
+					 yourself) ].
+	^ result
 ]
 
 { #category : 'data' }
@@ -434,6 +457,18 @@ MMCLayerHtmlExporter >> entityNameOf: anEntity [
 				  [ anEntity displayString ]
 					  on: Error
 					  do: [ anEntity class name ] ]
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> entityTable [
+	"Answer an IdentityDictionary entity -> 0-based index, in the order of the first frame of each entity."
+
+	^ entityTable ifNil: [
+			  entityTable := IdentityDictionary new.
+			  self flameLayout frames do: [ :frame |
+					  frame entity ifNotNil: [ :entity |
+						  entityTable at: entity ifAbsentPut: [ entityTable size ] ] ].
+			  entityTable ]
 ]
 
 { #category : 'export' }
@@ -456,6 +491,60 @@ MMCLayerHtmlExporter >> exportTo: aFileReference [
 		writeStreamEncoded: 'utf-8'
 		do: [ :stream | stream nextPutAll: self htmlString ].
 	^ aFileReference
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> flameLayout [
+	"Answer the MMCFlameLayout of the profile, the one of the diagram of the Layers tab (lines of the characters of the file)."
+
+	^ flameLayout ifNil: [
+			  | lineCount |
+			  lineCount := fileCoverage lineCount max: 1.
+			  flameLayout := MMCFlameLayout
+				                 profile: profile
+				                 lineCount: lineCount
+				                 lineOf: [ :position |
+					                 ((fileCoverage lineOf: position) ifNil: [ 1 ])
+						                 min: lineCount ] ]
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> framesData [
+	"Answer one Dictionary per frame of the flame layout (the rectangles of the diagram): column (1 for the outermost nesting, the leftmost), firstLine, lastLine, first and last (the interval of characters), characters, depth (the column), leaf, entity (index in entities, nil without entity) and color (the color of the type, see hexColorForType:depth:). The order is the one of MMCFlameLayout>>frames."
+
+	^ self flameLayout frames collect: [ :frame |
+			  Dictionary new
+				  at: 'column' put: frame column;
+				  at: 'firstLine' put: frame firstLine;
+				  at: 'lastLine' put: frame lastLine;
+				  at: 'first' put: frame interval first;
+				  at: 'last' put: frame interval last;
+				  at: 'characters' put: frame characterCount;
+				  at: 'depth' put: frame depth;
+				  at: 'leaf' put: frame isLeaf;
+				  at: 'entity'
+				  put:
+					  (frame entity ifNotNil: [ :entity |
+							   self entityTable at: entity ]);
+				  at: 'color' put: (self
+						   hexColorForType: (self typeNameOf: frame entity)
+						   depth: frame column - 1);
+				  yourself ]
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> heatColorBlock: aBlock [
+	"aBlock answers the Color of a depth (MMCCoveragePresenter>>heatColorForDepth:)."
+
+	heatColorBlock := aBlock
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> heatColorForDepth: aDepth [
+	"From yellow (depth 1) to red (depth 6 and more): the one of the Layers tab (MMCCoveragePresenter>>heatColorForDepth:), given by heatColorBlock, else the same rule."
+
+	heatColorBlock ifNotNil: [ ^ heatColorBlock value: aDepth ].
+	^ Color h: 60 - ((aDepth - 1 min: 5) * 12) s: 0.85 v: 0.95
 ]
 
 { #category : 'data' }
@@ -485,13 +574,6 @@ MMCLayerHtmlExporter >> htmlString [
 	^ html copyReplaceAll: '{{JSON}}' with: self jsonString
 ]
 
-{ #category : 'options' }
-MMCLayerHtmlExporter >> includeText: aCharacterCount [
-	"Include in the data the first aCharacterCount characters of the file (0, the default, includes no text)."
-
-	textPreviewSize := (aCharacterCount ifNil: [ 0 ]) max: 0
-]
-
 { #category : 'export' }
 MMCLayerHtmlExporter >> jsonString [
 	"Answer the data as JSON, safe to embed in a script element: non ASCII characters (so U+2028 and U+2029) are written as unicode escapes, '</' becomes '<\/' (so a closing script tag cannot end the element) and '<!--' loses its bang."
@@ -506,39 +588,46 @@ MMCLayerHtmlExporter >> jsonString [
 ]
 
 { #category : 'data' }
-MMCLayerHtmlExporter >> layerDataFor: aRegion interval: anInterval row: aRow [
+MMCLayerHtmlExporter >> layoutData [
+	"Answer the geometry shared by the text and the flame diagram: lineHeight and fontSize of the text in pixels, columnWidth (the default one of the flame diagram), columnCount and lineCount (of the layout), labelFontHeight (the names are written in the columns at least labelFontHeight + 2 wide), dimmedAlpha (the other entities while one is emphasized) and cursorAlpha (the frames not covering the line of the cursor)."
 
-	| entity typeName layer |
-	entity := aRegion entity.
-	typeName := self typeNameOf: entity.
-	layer := Dictionary new.
-	layer
-		at: 'row' put: aRow;
-		at: 'first' put: anInterval first;
-		at: 'last' put: anInterval last;
-		at: 'firstLine' put: (fileCoverage lineOf: anInterval first);
-		at: 'lastLine' put: (fileCoverage lineOf: anInterval last);
-		at: 'entityName' put: (self entityNameOf: entity);
-		at: 'typeName' put: typeName;
-		at: 'isLeaf' put: (profile isLeaf: aRegion);
-		at: 'depth' put: aRow + 1;
-		at: 'color' put: (self hexColorForType: typeName depth: aRow).
-	^ layer
+	| layout |
+	layout := self flameLayout.
+	^ Dictionary new
+		  at: 'lineHeight' put: MMCFontMetrics lineHeight;
+		  at: 'fontSize'
+		  put: (StandardFonts codeFont height * 0.82) rounded;
+		  at: 'columnWidth' put: MMCFlameLayout defaultColumnWidth;
+		  at: 'columnCount' put: layout columnCount;
+		  at: 'lineCount' put: layout lineCount;
+		  at: 'labelFontHeight' put: StandardFonts defaultFont height;
+		  at: 'dimmedAlpha' put: dimmedAlpha;
+		  at: 'cursorAlpha' put: 0.55;
+		  yourself
 ]
 
 { #category : 'data' }
-MMCLayerHtmlExporter >> layersData [
-	"Answer one Dictionary per region: row (0 for the outermost nesting), first, last (1-based characters), firstLine, lastLine, entityName, typeName, isLeaf, depth (the nesting depth, row + 1) and color."
+MMCLayerHtmlExporter >> lineStartsData [
+	"Answer the 1-based position of the first character of each line (the lines of linesData), to place the intervals of characters."
 
-	| result |
-	result := OrderedCollection new.
-	profile bandRows doWithIndex: [ :band :index |
-			band do: [ :association |
-					result add: (self
-							 layerDataFor: association key
-							 interval: association value
-							 row: index - 1) ] ].
-	^ result asArray
+	fileCoverage isReadable ifFalse: [ ^ #(  ) ].
+	^ (1 to: fileCoverage lineCount) collect: [ :number |
+		  (fileCoverage lineInterval: number) first ]
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> linesData [
+	"Answer the lines of the text, without their line break, one String per line."
+
+	| text |
+	fileCoverage isReadable ifFalse: [ ^ #(  ) ].
+	text := fileCoverage text.
+	^ (1 to: fileCoverage lineCount) collect: [ :number |
+			  | interval |
+			  interval := fileCoverage lineInterval: number.
+			  interval isEmpty
+				  ifTrue: [ '' ]
+				  ifFalse: [ text copyFrom: interval first to: interval last ] ]
 ]
 
 { #category : 'data' }
@@ -590,19 +679,6 @@ MMCLayerHtmlExporter >> sanitizedName [
 ]
 
 { #category : 'data' }
-MMCLayerHtmlExporter >> segmentsData [
-	"Answer one Dictionary per segment: first, last, depth, fine."
-
-	^ profile segments collect: [ :each |
-			  Dictionary new
-				  at: 'first' put: each interval first;
-				  at: 'last' put: each interval last;
-				  at: 'depth' put: each depth;
-				  at: 'fine' put: each isFine;
-				  yourself ]
-]
-
-{ #category : 'initialization' }
 MMCLayerHtmlExporter >> setFileCoverage: aFileCoverage palette: aPalette fileName: aFileName modelName: aModelName metricsText: aMetricsText [
 
 	fileCoverage := aFileCoverage.
@@ -610,14 +686,158 @@ MMCLayerHtmlExporter >> setFileCoverage: aFileCoverage palette: aPalette fileNam
 	fileName := aFileName.
 	modelName := aModelName.
 	metricsText := aMetricsText.
-	textPreviewSize := 0.
+	dimmedAlpha := 0.25.
 	profile := aFileCoverage layerProfile
 ]
 
-{ #category : 'options' }
-MMCLayerHtmlExporter >> textPreviewSize [
+{ #category : 'data' }
+MMCLayerHtmlExporter >> shortNameOf: anEntity [
+	"Answer the name written in the rectangle of anEntity: its name, else its full name."
 
-	^ textPreviewSize
+	| name |
+	anEntity ifNil: [ ^ '?' ].
+	name := [ anEntity name ]
+		        on: Error
+		        do: [ :error | nil ].
+	^ (name isString and: [ name notEmpty ])
+		  ifTrue: [ name asString ]
+		  ifFalse: [ self entityNameOf: anEntity ]
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> summaryData [
+	"Answer the table of the layered figures like the one of the Layers tab: columns and rows (one Array of strings per scope, see MMCLayerSummaryFormatter class>>rowFor:scope:files:)."
+
+	| rows |
+	rows := summaryRows ifNil: [
+			        { (MMCLayerSummaryFormatter
+				         rowFor: profile
+				         scope: 'Current file'
+				         files: '') } ].
+	^ Dictionary new
+		  at: 'columns'
+		  put:
+			  (MMCLayersPresenter summaryColumns collect: #asString) asArray;
+		  at: 'rows'
+		  put:
+			  (rows collect: [ :row | (row collect: #asString) asArray ])
+				  asArray;
+		  yourself
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> summaryRows: aCollection [
+	"Give the rows of the summary table (Arrays of strings, see MMCCoveragePresenter>>layeredSummaryRows). Without rows, the table has only the one of the current file."
+
+	summaryRows := aCollection
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> textColor [
+
+	^ palette ifNil: [ Color black ] ifNotNil: [ palette textColor ]
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> themeData [
+	"Answer the colors of the page: name (dark or light, the one of the palette), background, foreground and accent (the color of the text of the palette, for the heavy borders)."
+
+	| isDark |
+	isDark := palette notNil and: [ palette theme == #dark ].
+	^ Dictionary new
+		  at: 'name' put: (isDark
+				   ifTrue: [ 'dark' ]
+				   ifFalse: [ 'light' ]);
+		  at: 'background' put: (isDark
+				   ifTrue: [ '#1d2436' ]
+				   ifFalse: [ '#ffffff' ]);
+		  at: 'foreground' put: (isDark
+				   ifTrue: [ '#e6e9f0' ]
+				   ifFalse: [ '#1d2330' ]);
+		  at: 'accent' put: (self cssColorFor: self textColor);
+		  yourself
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> tintColorBlock: aBlock [
+	"aBlock answers the translucent Color of the background of a MMCLayerTint (MMCCoveragePresenter>>layerTintColorFor:)."
+
+	tintColorBlock := aBlock
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> tintColorFor: aTint [
+	"The translucent background color of the text of aTint: the one of the Layers tab (MMCCoveragePresenter>>layerTintColorFor:), given by tintColorBlock, else the same rule: the uncovered color for the depth 0, else the heat color of the depth, more opaque when fine."
+
+	tintColorBlock ifNotNil: [ ^ tintColorBlock value: aTint ].
+	aTint depth = 0 ifTrue: [ ^ self uncoveredColor alpha: 0.35 ].
+	^ (self heatColorForDepth: aTint depth) alpha: (aTint isFine
+			   ifTrue: [ 0.6 ]
+			   ifFalse: [ 0.35 ])
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> tintPlan [
+
+	^ tintPlan ifNil: [ tintPlan := MMCLayerTintPlan for: profile ]
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> tintStyleIndexes [
+	"Answer a Dictionary key of tint (see tintStyleKeyOf:) -> 0-based index in tintStylesData."
+
+	| indexes |
+	indexes := Dictionary new.
+	self tintStyleTints doWithIndex: [ :tint :index |
+		indexes at: (self tintStyleKeyOf: tint) put: index - 1 ].
+	^ indexes
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> tintStyleKeyOf: aTint [
+	"Answer an integer identifying the depth and the fineness of aTint (the key of the colors of the Layers tab)."
+
+	^ aTint depth * 2 + (aTint isFine
+		   ifTrue: [ 1 ]
+		   ifFalse: [ 0 ])
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> tintStyleTints [
+	"Answer one tint for each style (depth, fineness), sorted by key."
+
+	| byKey |
+	byKey := Dictionary new.
+	self tintPlan tints do: [ :tint |
+		byKey at: (self tintStyleKeyOf: tint) ifAbsentPut: [ tint ] ].
+	^ (byKey keys sorted collect: [ :key | byKey at: key ]) asArray
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> tintStylesData [
+	"Answer the styles of the tints, one Dictionary per depth and fineness met: depth, fine, color (CSS, translucent: the background of the text) and underline (CSS color of the underline of the fine ones, nil for the others)."
+
+	^ self tintStyleTints collect: [ :tint |
+			  Dictionary new
+				  at: 'depth' put: tint depth;
+				  at: 'fine' put: tint isFine;
+				  at: 'color' put: (self cssColorFor: (self tintColorFor: tint));
+				  at: 'underline' put: (tint isFine ifTrue: [
+							   self cssColorFor: (self underlineColorFor: tint) ]);
+				  yourself ]
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> tintsData [
+	"Answer the background of the text, in increasing order of characters and covering the whole text: one Array [first, last, index in tintStyles] per tint of the tint plan (see MMCLayerTintPlan)."
+
+	| indexes |
+	indexes := self tintStyleIndexes.
+	^ self tintPlan tints collect: [ :tint |
+			  {
+				  tint interval first.
+				  tint interval last.
+				  (indexes at: (self tintStyleKeyOf: tint)) } ]
 ]
 
 { #category : 'data' }
@@ -627,6 +847,13 @@ MMCLayerHtmlExporter >> typeNameOf: anEntity [
 	^ anEntity ifNotNil: [
 			  (MMCTypeName ofClass: anEntity class) ifNotNil: [ :name |
 				  name asString ] ]
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> typeNameOf: anEntity ifNone: aBlock [
+	"Answer the type name of anEntity, the value of aBlock when it has none."
+
+	^ (self typeNameOf: anEntity) ifNil: [ aBlock value ]
 ]
 
 { #category : 'data' }
@@ -648,4 +875,25 @@ MMCLayerHtmlExporter >> typesData [
 				  at: 'name' put: name;
 				  at: 'color' put: (self hexColorForType: name depth: 0);
 				  yourself ]
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> uncoveredColor [
+
+	^ palette ifNil: [ Color red ] ifNotNil: [ palette uncoveredColor ]
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> underlineColorBlock: aBlock [
+	"aBlock answers the Color of the underline of a fine MMCLayerTint (MMCCoveragePresenter>>layerUnderlineColorFor:)."
+
+	underlineColorBlock := aBlock
+]
+
+{ #category : 'data' }
+MMCLayerHtmlExporter >> underlineColorFor: aTint [
+	"The underline of a fine tint: the one of the Layers tab (MMCCoveragePresenter>>layerUnderlineColorFor:), given by underlineColorBlock, else the text color of the palette."
+
+	underlineColorBlock ifNotNil: [ ^ underlineColorBlock value: aTint ].
+	^ self textColor alpha: 0.75
 ]

@@ -218,6 +218,78 @@ MMCLayeredSummaryTextTest >> testNoInventoryGivesOnlyTheCurrentFileLine [
 	self deny: (text includes: Character lf)
 ]
 
+{ #category : 'tests - rows' }
+MMCLayeredSummaryTextTest >> testRowsAgreeWithTheLayeredSummaryTextFigures [
+
+	| presenter text |
+	presenter := self newPresenter.
+	text := presenter layeredSummaryText.
+	presenter layeredSummaryRows do: [ :row |
+			self assert: (text includesSubstring: 'fine ' , row second).
+			self assert: (text includesSubstring: 'mean depth ' , row third).
+			self assert: (text includesSubstring: 'max depth ' , row fourth).
+			self assert: (text includesSubstring: 'surface ' , row fifth) ]
+]
+
+{ #category : 'tests - rows' }
+MMCLayeredSummaryTextTest >> testRowsFollowTheComputedFilesAndTheCurrentFile [
+
+	| presenter |
+	presenter := self newPresenter.
+	presenter showFile: (presenter modelFiles files detect: [ :each |
+			 each basename = 'B.java' ]).
+	self assert: presenter layeredSummaryRows equals: {
+			#( 'Layered coverage' '46.7 %' '1.13' '2' '170' '2/2 (complete)' ).
+			#( 'Current file' '100.0 %' '1.00' '1' '50' '' ) }
+]
+
+{ #category : 'tests - rows' }
+MMCLayeredSummaryTextTest >> testRowsOfAnUnreadableCurrentFileHaveOnlyTheModelRow [
+
+	| presenter |
+	self
+		add: FamixJavaClass
+		named: 'Lost'
+		on: 'gone/Lost.java'
+		from: 1
+		to: 10.
+	presenter := presenters add: (MMCCoveragePresenter forModel: model).
+	self
+		assert: presenter layeredSummaryRows
+		equals: { #( 'Layered coverage' '?' '?' '0' '0' '1/1 (complete)' ) }
+]
+
+{ #category : 'tests - rows' }
+MMCLayeredSummaryTextTest >> testRowsOfTheInventoryAndReadableFileAreTheModelRowThenTheFileRow [
+
+	| rows |
+	rows := self newPresenter layeredSummaryRows.
+	self assert: rows equals: {
+			#( 'Layered coverage' '20.0 %' '1.20' '2' '120' '1/2 (uncomplete)' ).
+			#( 'Current file' '20.0 %' '1.20' '2' '120' '' ) }
+]
+
+{ #category : 'tests - rows' }
+MMCLayeredSummaryTextTest >> testRowsWithoutInventoryAndWithUnreadableFileAreEmpty [
+
+	self
+		assert: (presenters add:
+				 (MMCCoveragePresenter on: MMCCoveragePresenter emptyCoverage))
+				layeredSummaryRows
+		equals: #(  )
+]
+
+{ #category : 'tests - rows' }
+MMCLayeredSummaryTextTest >> testRowsWithoutInventoryHaveOnlyTheCurrentFileRow [
+
+	| rows |
+	rows := (presenters add: MMCCoveragePresenter newExample)
+		        layeredSummaryRows.
+	self assert: rows size equals: 1.
+	self assert: rows first first equals: 'Current file'.
+	self assert: rows first size equals: 6
+]
+
 { #category : 'tests' }
 MMCLayeredSummaryTextTest >> testSummaryTextIsUnchangedByTheLayeredText [
 

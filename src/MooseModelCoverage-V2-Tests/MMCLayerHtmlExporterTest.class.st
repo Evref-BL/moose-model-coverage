@@ -67,6 +67,29 @@ MMCLayerHtmlExporterTest >> exporterOn: aCoverage [
 		  metricsText: 'metrics'
 ]
 
+{ #category : 'helpers' }
+MMCLayerHtmlExporterTest >> flameLayoutOf: aCoverage [
+	"The layout computed like MMCCoveragePresenter>>rebuildLayers (fixed metrics, no font)."
+
+	| geometry |
+	geometry := MMCLayerGeometry
+		            for: aCoverage
+		            lineHeight: 20
+		            bandWidth: 28.
+	^ MMCFlameLayout for: geometry
+]
+
+{ #category : 'helpers' }
+MMCLayerHtmlExporterTest >> frameOf: anExporter named: aName [
+
+	| data index |
+	data := anExporter dataStructure.
+	index := (data at: 'entities') detectIndex: [ :each |
+		         (each at: 'name') = aName ].
+	^ (data at: 'frames') detect: [ :each |
+		  (each at: 'entity') = (index - 1) ]
+]
+
 { #category : 'fixtures' }
 MMCLayerHtmlExporterTest >> hostileExporter [
 
@@ -92,13 +115,6 @@ MMCLayerHtmlExporterTest >> hostileName [
 				  nextPutAll: ' "q" ''s'' \ éè ';
 				  nextPut: (Character value: 16r1D11E);
 				  nextPutAll: ' &amp; <b>' ]
-]
-
-{ #category : 'fixtures' }
-MMCLayerHtmlExporterTest >> layerOf: anExporter named: aName [
-
-	^ (anExporter dataStructure at: 'layers') detect: [ :each |
-		  (each at: 'entityName') = aName ]
 ]
 
 { #category : 'fixtures' }
@@ -162,35 +178,62 @@ MMCLayerHtmlExporterTest >> standardText [
 	  , (String new: 70 withAll: $b)
 ]
 
-{ #category : 'tests - data' }
+{ #category : 'tests' }
 MMCLayerHtmlExporterTest >> testColorsAreLowercaseSevenCharactersHexadecimal [
 
 	| data |
 	data := self standardExporter dataStructure.
-	(data at: 'layers') do: [ :each |
+	(data at: 'frames') do: [ :each |
 		self assertIsHexColor: (each at: 'color') ].
 	(data at: 'types') do: [ :each |
+		self assertIsHexColor: (each at: 'color') ].
+	(data at: 'depths') do: [ :each |
 		self assertIsHexColor: (each at: 'color') ]
 ]
 
-{ #category : 'tests - data' }
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testColumnStartsAtOneAndDepthIsTheColumn [
+
+	| exporter |
+	exporter := self standardExporter.
+	self
+		assert: ((self frameOf: exporter named: 'ClassB') at: 'column')
+		equals: 1.
+	self
+		assert: ((self frameOf: exporter named: 'm1') at: 'column')
+		equals: 2.
+	(exporter dataStructure at: 'frames') do: [ :each |
+		self assert: (each at: 'depth') equals: (each at: 'column') ]
+]
+
+{ #category : 'tests' }
 MMCLayerHtmlExporterTest >> testDataStructureKeys [
 
 	| data |
 	data := self standardExporter dataStructure.
 	self
 		assert: data keys asSortedCollection asArray
-		equals:
-			#( 'file' 'layers' 'lineCount' 'metrics' 'metricsText'
-			   'model' 'segments' 'size' 'types' ).
+		equals: #( 'depths' 'entities' 'file' 'frames' 'layout' 'lineCount'
+			   'lineStarts' 'lines' 'metrics' 'metricsText' 'model' 'size'
+			   'summary' 'theme' 'tintStyles' 'tints' 'types' ).
 	self
 		assert: (data at: 'metrics') keys asSortedCollection asArray
 		equals:
 			#( 'coveredPercentage' 'finePercentage' 'fineSignificantPercentage'
-			   'maxDepth' 'meanDepth' 'totalSurface' )
+			   'maxDepth' 'meanDepth' 'totalSurface' ).
+	self
+		assert: (data at: 'theme') keys asSortedCollection asArray
+		equals: #( 'accent' 'background' 'foreground' 'name' ).
+	self
+		assert: (data at: 'layout') keys asSortedCollection asArray
+		equals: #( 'columnCount' 'columnWidth' 'cursorAlpha' 'dimmedAlpha'
+			   'fontSize' 'labelFontHeight' 'lineCount' 'lineHeight' ).
+	self
+		assert: (data at: 'summary') keys asSortedCollection asArray
+		equals: #( 'columns' 'rows' )
 ]
 
-{ #category : 'tests - data' }
+{ #category : 'tests' }
 MMCLayerHtmlExporterTest >> testDataStructureValuesAndTypes [
 
 	| data |
@@ -200,15 +243,26 @@ MMCLayerHtmlExporterTest >> testDataStructureValuesAndTypes [
 	self assert: (data at: 'metricsText') equals: 'metrics'.
 	self assert: (data at: 'size') equals: 120.
 	self assert: (data at: 'lineCount') equals: 2.
-	self assert: (data at: 'layers') class equals: Array.
-	self assert: (data at: 'types') class equals: Array.
-	self assert: (data at: 'segments') class equals: Array.
+	#( 'frames' 'entities' 'types' 'depths' 'tints' 'tintStyles'
+	   'lines' 'lineStarts' ) do: [ :key |
+		self assert: (data at: key) class equals: Array ].
 	self assert: ((data at: 'metrics') at: 'totalSurface') equals: 132.
 	self assert: ((data at: 'metrics') at: 'maxDepth') equals: 2.
 	self assert: ((data at: 'metrics') at: 'meanDepth') closeTo: 1.1.
 	self
 		assert: ((data at: 'metrics') at: 'coveredPercentage')
-		closeTo: 75.0
+		closeTo: 75.0.
+	self assert: ((data at: 'theme') at: 'name') equals: 'light'
+]
+
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testDefaultDimmedAlphaIsAQuarter [
+
+	self
+		assert:
+		((self standardExporter dataStructure at: 'layout') at:
+			 'dimmedAlpha')
+		equals: 0.25
 ]
 
 { #category : 'tests - export' }
@@ -245,20 +299,28 @@ MMCLayerHtmlExporterTest >> testDefaultFileReferenceOfAnEmptyNameIsStillAValidNa
 		equals: 'mmc-layers-file.html'
 ]
 
-{ #category : 'tests - json and html' }
-MMCLayerHtmlExporterTest >> testDocumentContainsTheCanvasTheHeadersAndTheJson [
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testDefaultSummaryHasTheCurrentFileRow [
+
+	| rows |
+	rows := (self standardExporter dataStructure at: 'summary') at:
+		        'rows'.
+	self assert: rows size equals: 1.
+	self assert: rows first first equals: 'Current file'
+]
+
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testDocumentContainsTheViewerTheHeadersAndTheJson [
 
 	| exporter html |
 	exporter := self standardExporter.
 	html := exporter htmlString.
 	self assert: (html beginsWith: '<!DOCTYPE html>').
-	self assert: (html includesSubstring: '<canvas').
-	self assert: (html includesSubstring: 'id="chart"').
+	self assert: (html includesSubstring: 'id="viewer"').
 	self assert:
 		(html includesSubstring: '<title>Layers - B.java</title>').
 	self assert: (html includesSubstring: 'id="file"').
 	self assert: (html includesSubstring: 'id="model"').
-	self assert: (html includesSubstring: 'id="metricsText"').
 	self assert: (html includesSubstring: 'id="legend"').
 	self assert: (html includesSubstring: exporter jsonString).
 	self assert: (html includesSubstring: '</html>')
@@ -275,6 +337,17 @@ MMCLayerHtmlExporterTest >> testDocumentHasASingleDataElement [
 		(self countOf: '<script type="application/json" id="data">' in: html)
 		equals: 1.
 	self assert: (self countOf: '</script>' in: html) equals: 2
+]
+
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testDocumentHasNoCanvasAndASingleViewer [
+
+	| html |
+	html := self standardExporter htmlString.
+	self deny: (html includesSubstring: 'canvas').
+	self deny: (html includesSubstring: 'id="chart"').
+	self deny: (html includesSubstring: 'id="metricsText"').
+	self assert: (self countOf: 'id="viewer"' in: html) equals: 1
 ]
 
 { #category : 'tests - json and html' }
@@ -308,16 +381,28 @@ MMCLayerHtmlExporterTest >> testDocumentHasNoPlaceholderLeft [
 	self deny: (html includesSubstring: '{{JSON}}')
 ]
 
-{ #category : 'tests - json and html' }
-MMCLayerHtmlExporterTest >> testEmptyFileHasNilPercentagesAndNoLayers [
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testEmptyFileDoesNotRaiseAndTheDocumentIsComplete [
+
+	| exporter html |
+	exporter := self exporterOn: (self coverageOnText: '' regions: #(  )).
+	html := exporter htmlString.
+	self assert: (html includesSubstring: 'id="data"').
+	self assert: (html includesSubstring: 'id="viewer"').
+	self deny: (html includesSubstring: '{{').
+	self assert: (exporter dataStructure at: 'lines') isEmpty
+]
+
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testEmptyFileHasNilPercentagesAndNoFrames [
 
 	| data metrics |
 	data := (self exporterOn: (self coverageOnText: '' regions: #(  )))
 		        dataStructure.
 	metrics := data at: 'metrics'.
 	self assert: (data at: 'size') equals: 0.
-	self assert: (data at: 'layers') isEmpty.
-	self assert: (data at: 'segments') isEmpty.
+	self assert: (data at: 'frames') isEmpty.
+	self assert: (data at: 'entities') isEmpty.
 	self assert: (data at: 'types') isEmpty.
 	self assert: (metrics at: 'coveredPercentage') isNil.
 	self assert: (metrics at: 'finePercentage') isNil.
@@ -337,22 +422,62 @@ MMCLayerHtmlExporterTest >> testEmptyFileJsonRoundTrips [
 		equals: exporter dataStructure
 ]
 
-{ #category : 'tests - export' }
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testEntityIndexOfTheFramesIsValidOrNil [
+
+	| class coverage data entityCount |
+	data := self standardExporter dataStructure.
+	entityCount := (data at: 'entities') size.
+	(data at: 'frames') do: [ :frame |
+			(frame at: 'entity') ifNotNil: [ :index |
+				self assert: (index between: 0 and: entityCount - 1) ] ].
+	class := self entity: FamixJavaClass named: 'Nil'.
+	coverage := self coverageOnText: self standardText regions: {
+			            (self regionOf: nil from: 1 to: 20).
+			            (self regionOf: class from: 5 to: 10) }.
+	data := (self exporterOn: coverage) dataStructure.
+	entityCount := (data at: 'entities') size.
+	(data at: 'frames') do: [ :frame |
+			(frame at: 'entity') ifNotNil: [ :index |
+				self assert: (index between: 0 and: entityCount - 1) ] ]
+]
+
+{ #category : 'tests' }
 MMCLayerHtmlExporterTest >> testEntityNamedNilDoesNotRaise [
 
-	| coverage exporter |
+	| coverage exporter data |
 	coverage := self
 		            coverageOnText: self standardText
 		            regions: { (self regionOf: nil from: 1 to: 20) }.
 	exporter := self exporterOn: coverage.
-	self
-		assert:
-		((exporter dataStructure at: 'layers') first at: 'entityName')
-		equals: ''.
-	self assert: (exporter dataStructure at: 'types') isEmpty
+	data := exporter dataStructure.
+	self assert: (data at: 'frames') size equals: 1.
+	self assert: ((data at: 'frames') first at: 'entity') isNil.
+	self assert: (data at: 'entities') isEmpty.
+	self assert: (data at: 'types') isEmpty.
+	self assert: exporter htmlString notEmpty
 ]
 
-{ #category : 'tests - export' }
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testEntityNamesAndTypes [
+
+	| exporter entities |
+	exporter := self standardExporter.
+	entities := exporter dataStructure at: 'entities'.
+	self
+		assert: (entities collect: [ :each | each at: 'name' ])
+		equals: #( 'ClassB' 'm1' 'm2' ).
+	self
+		assert: (entities collect: [ :each | each at: 'type' ])
+		equals: #( 'Class' 'Method' 'Method' ).
+	entities do: [ :each |
+			self
+				assert: each keys asSortedCollection asArray
+				equals: #( 'name' 'short' 'type' ).
+			self assert: (each at: 'short') isString ]
+]
+
+{ #category : 'tests' }
 MMCLayerHtmlExporterTest >> testEntityOutsideTheModelDoesNotRaise [
 	"An entity never added to a model has no usable mooseName: the export falls back and never fails."
 
@@ -365,8 +490,9 @@ MMCLayerHtmlExporterTest >> testEntityOutsideTheModelDoesNotRaise [
 	exporter := self exporterOn: coverage.
 	self assert: exporter dataStructure notNil.
 	self assert:
-		((exporter dataStructure at: 'layers') first at: 'entityName')
-			isString.
+		((exporter dataStructure at: 'entities') first at: 'name') isString.
+	self assert:
+		((exporter dataStructure at: 'entities') first at: 'short') isString.
 	self assert: (exporter htmlString includesSubstring: 'id="data"').
 	self
 		assert: (NeoJSONReader fromString: exporter jsonString)
@@ -421,6 +547,86 @@ MMCLayerHtmlExporterTest >> testExportToReplacesAnExistingFile [
 		equals: exporter htmlString
 ]
 
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testFrameColorComesFromThePaletteForTheTypeAndTheColumn [
+
+	| exporter frame expected |
+	exporter := self standardExporter.
+	frame := self frameOf: exporter named: 'm1'.
+	expected := '#'
+	            ,
+		            (palette
+			             colorForType: 'Method'
+			             depth: (frame at: 'column') - 1) asHexString
+			            asLowercase.
+	self assert: (frame at: 'color') equals: expected
+]
+
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testFramesCharacterIntervalsAndLineNumbers [
+
+	| exporter frame |
+	exporter := self standardExporter.
+	frame := self frameOf: exporter named: 'ClassB'.
+	self assert: (frame at: 'first') equals: 1.
+	self assert: (frame at: 'last') equals: 90.
+	self assert: (frame at: 'characters') equals: 90.
+	self assert: (frame at: 'firstLine') equals: 1.
+	self assert: (frame at: 'lastLine') equals: 2.
+	frame := self frameOf: exporter named: 'm1'.
+	self assert: (frame at: 'first') equals: 10.
+	self assert: (frame at: 'last') equals: 40.
+	self assert: (frame at: 'firstLine') equals: 1.
+	self assert: (frame at: 'lastLine') equals: 1.
+	frame := self frameOf: exporter named: 'm2'.
+	self assert: (frame at: 'firstLine') equals: 1.
+	self assert: (frame at: 'lastLine') equals: 2
+]
+
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testFramesColumnsAndLinesEqualTheFlameLayout [
+	"The export is computed like MMCCoveragePresenter>>rebuildLayers: same frames, columns and lines as MMCFlameLayout."
+
+	| coverage data layout |
+	coverage := self standardCoverage.
+	data := (self exporterOn: coverage) dataStructure.
+	layout := self flameLayoutOf: coverage.
+	self assert: (data at: 'frames') size equals: layout frames size.
+	self
+		assert: ((data at: 'layout') at: 'columnCount')
+		equals: layout columnCount.
+	self
+		assert: ((data at: 'layout') at: 'lineCount')
+		equals: layout lineCount.
+	self assert: (data at: 'lineCount') equals: layout lineCount.
+	(data at: 'frames') with: layout frames do: [ :each :frame |
+			self assert: (each at: 'column') equals: frame column.
+			self assert: (each at: 'firstLine') equals: frame firstLine.
+			self assert: (each at: 'lastLine') equals: frame lastLine.
+			self assert: (each at: 'first') equals: frame interval first.
+			self assert: (each at: 'last') equals: frame interval last.
+			self assert: (each at: 'leaf') equals: frame isLeaf ]
+]
+
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testFramesHaveTheExpectedKeysAndTypes [
+
+	| frames |
+	frames := self standardExporter dataStructure at: 'frames'.
+	self assert: frames size equals: 3.
+	frames do: [ :each |
+			self
+				assert: each keys asSortedCollection asArray
+				equals:
+					#( 'characters' 'color' 'column' 'depth' 'entity' 'first' 'firstLine'
+					   'last' 'lastLine' 'leaf' ).
+			#( 'column' 'depth' 'first' 'last' 'firstLine' 'lastLine'
+			   'characters' ) do: [ :key |
+				self assert: (each at: key) isInteger ].
+			self assert: (each at: 'entity') isInteger.
+			self assert: ((each at: 'leaf') isKindOf: Boolean) ]
+]
+
 { #category : 'tests - json and html' }
 MMCLayerHtmlExporterTest >> testHostileDocumentHasOnlyTheTwoLegitimateScriptEnds [
 
@@ -432,12 +638,11 @@ MMCLayerHtmlExporterTest >> testHostileDocumentHasOnlyTheTwoLegitimateScriptEnds
 	self assert: (self countOf: 'id="data"' in: html) equals: 1
 ]
 
-{ #category : 'tests - json and html' }
+{ #category : 'tests' }
 MMCLayerHtmlExporterTest >> testHostileDocumentJsonIsExtractedAndValid [
 
 	| exporter html start end json |
 	exporter := self hostileExporter.
-	exporter includeText: 120.
 	html := exporter htmlString.
 	start := html indexOfSubCollection:
 		         '<script type="application/json" id="data">'.
@@ -474,70 +679,56 @@ MMCLayerHtmlExporterTest >> testHostileTitleIsEscaped [
 	self assert: (title includesSubstring: '&amp;amp;')
 ]
 
-{ #category : 'tests - export' }
+{ #category : 'tests' }
 MMCLayerHtmlExporterTest >> testHtmlStringAndJsonStringAreIdempotent [
 
 	| exporter other |
 	exporter := self hostileExporter.
-	exporter includeText: 50.
 	self assert: exporter htmlString equals: exporter htmlString.
 	self assert: exporter jsonString equals: exporter jsonString.
 	self assert: exporter dataStructure equals: exporter dataStructure.
 	other := self hostileExporter.
-	other includeText: 50.
 	self assert: other jsonString equals: exporter jsonString
 ]
 
-{ #category : 'tests - data' }
-MMCLayerHtmlExporterTest >> testIncludeTextGivesTheFirstCharacters [
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testInjectedColorBlocksAreUsed [
 
-	| exporter |
+	| exporter data styles |
 	exporter := self standardExporter.
-	exporter includeText: 10.
-	self assert: exporter textPreviewSize equals: 10.
-	self
-		assert: (exporter dataStructure at: 'text')
-		equals: (String new: 10 withAll: $a)
+	exporter
+		heatColorBlock: [ :depth | Color red ];
+		tintColorBlock: [ :tint | Color blue ];
+		underlineColorBlock: [ :tint | Color green ];
+		dimmedAlpha: 0.5.
+	data := exporter dataStructure.
+	(data at: 'depths') do: [ :each |
+		self assert: (each at: 'color') equals: '#ff0000' ].
+	styles := data at: 'tintStyles'.
+	styles do: [ :each |
+		self assert: (each at: 'color') equals: '#0000ff' ].
+	self assert: (styles last at: 'underline') equals: '#00ff00'.
+	self assert: ((data at: 'layout') at: 'dimmedAlpha') equals: 0.5
 ]
 
-{ #category : 'tests - data' }
-MMCLayerHtmlExporterTest >> testIncludeTextIsLimitedToTheSizeOfTheFile [
-
-	| exporter |
-	exporter := self standardExporter.
-	exporter includeText: 100000.
-	self
-		assert: (exporter dataStructure at: 'text')
-		equals: self standardText.
-	self assert: (exporter dataStructure at: 'size') equals: 120
-]
-
-{ #category : 'tests - data' }
-MMCLayerHtmlExporterTest >> testIncludeTextZeroNilOrNegativeRemovesTheText [
-
-	| exporter |
-	exporter := self standardExporter.
-	exporter includeText: 10.
-	exporter includeText: 0.
-	self deny: (exporter dataStructure includesKey: 'text').
-	exporter includeText: 10.
-	exporter includeText: nil.
-	self assert: exporter textPreviewSize equals: 0.
-	self deny: (exporter dataStructure includesKey: 'text').
-	exporter includeText: -5.
-	self assert: exporter textPreviewSize equals: 0.
-	self deny: (exporter dataStructure includesKey: 'text')
-]
-
-{ #category : 'tests - json and html' }
+{ #category : 'tests' }
 MMCLayerHtmlExporterTest >> testJsonCanBeReadBackAndEqualsTheDataStructure [
 
 	| exporter |
 	exporter := self standardExporter.
-	exporter includeText: 30.
 	self
 		assert: (NeoJSONReader fromString: exporter jsonString)
 		equals: exporter dataStructure
+]
+
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testJsonIsAsciiOnlyAndWithoutClosingTagNorCommentOpening [
+
+	| json |
+	json := self hostileExporter jsonString.
+	self assert: (json allSatisfy: [ :each | each asInteger < 128 ]).
+	self deny: (json includesSubstring: '</').
+	self deny: (json includesSubstring: '<!--')
 ]
 
 { #category : 'tests - json and html' }
@@ -552,91 +743,51 @@ MMCLayerHtmlExporterTest >> testJsonIsAsciiOnlyWithoutRawLineSeparators [
 	self deny: (json includes: Character cr)
 ]
 
-{ #category : 'tests - json and html' }
+{ #category : 'tests' }
 MMCLayerHtmlExporterTest >> testJsonNeverContainsAClosingTagOrACommentOpening [
 
 	| exporter json |
 	exporter := self hostileExporter.
-	exporter includeText: 120.
 	json := exporter jsonString.
 	self deny: (json includesSubstring: '</').
 	self deny: (json includesSubstring: '<!--').
 	self assert: (json includesSubstring: '<\/script>')
 ]
 
-{ #category : 'tests - data' }
-MMCLayerHtmlExporterTest >> testLayerCharacterIntervalsAndLineNumbers [
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testLineStartsAreConsistentWithTheLines [
 
-	| exporter layer |
-	exporter := self standardExporter.
-	layer := self layerOf: exporter named: 'ClassB'.
-	self assert: (layer at: 'first') equals: 1.
-	self assert: (layer at: 'last') equals: 90.
-	self assert: (layer at: 'firstLine') equals: 1.
-	self assert: (layer at: 'lastLine') equals: 2.
-	layer := self layerOf: exporter named: 'm1'.
-	self assert: (layer at: 'first') equals: 10.
-	self assert: (layer at: 'last') equals: 40.
-	self assert: (layer at: 'firstLine') equals: 1.
-	self assert: (layer at: 'lastLine') equals: 1.
-	layer := self layerOf: exporter named: 'm2'.
-	self assert: (layer at: 'firstLine') equals: 1.
-	self assert: (layer at: 'lastLine') equals: 2
-]
-
-{ #category : 'tests - data' }
-MMCLayerHtmlExporterTest >> testLayerColorComesFromThePaletteForTheTypeAndTheRow [
-
-	| exporter layer expected |
-	exporter := self standardExporter.
-	layer := self layerOf: exporter named: 'm1'.
-	expected := '#'
-	            ,
-	            (palette colorForType: 'Method' depth: 1) asHexString
-		            asLowercase.
-	self assert: (layer at: 'color') equals: expected
-]
-
-{ #category : 'tests - data' }
-MMCLayerHtmlExporterTest >> testLayerNamesAndTypes [
-
-	| exporter |
-	exporter := self standardExporter.
-	self
-		assert: ((self layerOf: exporter named: 'ClassB') at: 'typeName')
-		equals: 'Class'.
-	self
-		assert: ((self layerOf: exporter named: 'm2') at: 'typeName')
-		equals: 'Method'
-]
-
-{ #category : 'tests - data' }
-MMCLayerHtmlExporterTest >> testLayersHaveTheExpectedKeysAndTypes [
-
-	| layers |
-	layers := self standardExporter dataStructure at: 'layers'.
-	self assert: layers size equals: 3.
-	layers do: [ :each |
+	| coverage data lines starts text |
+	coverage := self standardCoverage.
+	data := (self exporterOn: coverage) dataStructure.
+	lines := data at: 'lines'.
+	starts := data at: 'lineStarts'.
+	text := coverage text.
+	self assert: starts size equals: lines size.
+	self assert: starts first equals: 1.
+	starts with: lines do: [ :start :line |
 			self
-				assert: each keys asSortedCollection asArray
-				equals:
-					#( 'color' 'depth' 'entityName' 'first' 'firstLine' 'isLeaf'
-					   'last' 'lastLine' 'row' 'typeName' ).
-			self assert: (each at: 'row') isInteger.
-			self assert: (each at: 'first') isInteger.
-			self assert: (each at: 'last') isInteger.
-			self assert: (each at: 'entityName') isString.
-			self assert: (each at: 'typeName') isString.
-			self assert: ((each at: 'isLeaf') isKindOf: Boolean) ]
+				assert: (text copyFrom: start to: start + line size - 1)
+				equals: line ].
+	2 to: starts size do: [ :index |
+			self
+				assert: (starts at: index)
+				equals: (starts at: index - 1) + (lines at: index - 1) size + 1 ]
 ]
 
-{ #category : 'tests - data' }
-MMCLayerHtmlExporterTest >> testNoTextByDefault [
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testLinesConcatenatedAreTheTextOfTheFile [
 
-	| exporter |
-	exporter := self standardExporter.
-	self assert: exporter textPreviewSize equals: 0.
-	self deny: (exporter dataStructure includesKey: 'text')
+	| coverage lines |
+	coverage := self standardCoverage.
+	lines := (self exporterOn: coverage) dataStructure at: 'lines'.
+	self assert: lines size equals: coverage lineCount.
+	self
+		assert: (String streamContents: [ :stream |
+					 lines
+						 do: [ :line | stream nextPutAll: line ]
+						 separatedBy: [ stream nextPut: Character lf ] ])
+		equals: coverage text
 ]
 
 { #category : 'tests - export' }
@@ -651,14 +802,14 @@ MMCLayerHtmlExporterTest >> testNormalizedLinesKeepsOnlyLineFeeds [
 	self assert: (exporter normalizedLines: '') equals: ''
 ]
 
-{ #category : 'tests - data' }
-MMCLayerHtmlExporterTest >> testOnlyTheInnermostLayersAreLeaves [
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testOnlyTheInnermostFramesAreLeaves [
 
 	| exporter |
 	exporter := self standardExporter.
-	self deny: ((self layerOf: exporter named: 'ClassB') at: 'isLeaf').
-	self assert: ((self layerOf: exporter named: 'm1') at: 'isLeaf').
-	self assert: ((self layerOf: exporter named: 'm2') at: 'isLeaf')
+	self deny: ((self frameOf: exporter named: 'ClassB') at: 'leaf').
+	self assert: ((self frameOf: exporter named: 'm1') at: 'leaf').
+	self assert: ((self frameOf: exporter named: 'm2') at: 'leaf')
 ]
 
 { #category : 'tests - data' }
@@ -685,27 +836,6 @@ MMCLayerHtmlExporterTest >> testRoundedKeepsNilAndRoundsToTwoDecimals [
 	self assert: (exporter rounded: 2 / 3.0) equals: 0.67.
 	self assert: (exporter rounded: 12.344) equals: 12.34.
 	self assert: (exporter rounded: 5) equals: 5
-]
-
-{ #category : 'tests - data' }
-MMCLayerHtmlExporterTest >> testRowStartsAtZeroAndDepthIsRowPlusOne [
-
-	| exporter |
-	exporter := self standardExporter.
-	self
-		assert: ((self layerOf: exporter named: 'ClassB') at: 'row')
-		equals: 0.
-	self
-		assert: ((self layerOf: exporter named: 'ClassB') at: 'depth')
-		equals: 1.
-	self
-		assert: ((self layerOf: exporter named: 'm1') at: 'row')
-		equals: 1.
-	self
-		assert: ((self layerOf: exporter named: 'm1') at: 'depth')
-		equals: 2.
-	(exporter dataStructure at: 'layers') do: [ :each |
-		self assert: (each at: 'depth') equals: (each at: 'row') + 1 ]
 ]
 
 { #category : 'tests - export' }
@@ -749,45 +879,102 @@ MMCLayerHtmlExporterTest >> testSanitizedNameReplacesSpacesSlashesAndExoticChara
 		equals: self hostileName size
 ]
 
-{ #category : 'tests - data' }
-MMCLayerHtmlExporterTest >> testSegmentsData [
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testSummaryRowsAreUsedInTheSummary [
 
-	| segments |
-	segments := self standardExporter dataStructure at: 'segments'.
-	self assert: segments size equals: 5.
-	segments do: [ :each |
-			self
-				assert: each keys asSortedCollection asArray
-				equals: #( 'depth' 'fine' 'first' 'last' ) ].
+	| exporter summary |
+	exporter := self standardExporter.
+	exporter summaryRows: {
+			#( 'Current file' '1' '2' '3' '4' '' ).
+			#( 'Package' '5' '6' '7' '8' '3' ) }.
+	summary := exporter dataStructure at: 'summary'.
+	self assert: (summary at: 'columns') size equals: 6.
+	self assert: (summary at: 'rows') size equals: 2.
 	self
-		assert: (segments collect: [ :each | each at: 'depth' ])
-		equals: #( 1 2 1 2 1 ).
-	self
-		assert: (segments collect: [ :each | each at: 'fine' ])
-		equals: #( false true false true false ).
-	self assert: (segments first at: 'first') equals: 1.
-	self assert: (segments last at: 'last') equals: 90
+		assert: (summary at: 'rows') last
+		equals: #( 'Package' '5' '6' '7' '8' '3' )
 ]
 
-{ #category : 'tests - json and html' }
+{ #category : 'tests' }
 MMCLayerHtmlExporterTest >> testTextOfTheFileWithAScriptEndStaysInertInTheDocument [
 
-	| class coverage exporter html |
+	| class coverage exporter html back |
 	class := self entity: FamixJavaClass named: 'Evil'.
 	coverage := self
 		            coverageOnText: '</script><!-- x'
 		            regions: { (self regionOf: class from: 1 to: 5) }.
 	exporter := self exporterOn: coverage.
-	exporter includeText: 100.
 	html := exporter htmlString.
 	self assert: (self countOf: '</script>' in: html) equals: 2.
 	self assert: (self countOf: '<!--' in: html) equals: 0.
-	self
-		assert: ((NeoJSONReader fromString: exporter jsonString) at: 'text')
-		equals: '</script><!-- x'
+	back := NeoJSONReader fromString: exporter jsonString.
+	self assert: (back at: 'lines') equals: #( '</script><!-- x' ).
+	self assert: (back at: 'lineStarts') equals: #( 1 )
 ]
 
-{ #category : 'tests - data' }
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testTintsAndTintStylesOfTheStandardFile [
+
+	| data styles |
+	data := self standardExporter dataStructure.
+	self
+		assert: (data at: 'tints')
+		equals:
+			#( #( 1 9 1 ) #( 10 40 2 ) #( 41 49 1 ) #( 50 60 2 ) #( 61 90 1 )
+			   #( 91 120 0 ) ).
+	styles := data at: 'tintStyles'.
+	self
+		assert: (styles collect: [ :each | each at: 'depth' ])
+		equals: #( 0 1 2 ).
+	self
+		assert: (styles collect: [ :each | each at: 'fine' ])
+		equals: #( false false true ).
+	styles do: [ :each |
+			self
+				assert: each keys asSortedCollection asArray
+				equals: #( 'color' 'depth' 'fine' 'underline' ) ].
+	self assert: (styles first at: 'underline') isNil.
+	self assert: (styles last at: 'underline') isString
+]
+
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testTintsAreContiguousAndCoverTheWholeText [
+
+	| coverage data tints previousLast styleCount |
+	coverage := self standardCoverage.
+	data := (self exporterOn: coverage) dataStructure.
+	tints := data at: 'tints'.
+	styleCount := (data at: 'tintStyles') size.
+	self assert: tints isNotEmpty.
+	self assert: tints first first equals: 1.
+	self assert: tints last second equals: (data at: 'size').
+	previousLast := 0.
+	tints do: [ :tint |
+			self assert: tint size equals: 3.
+			self assert: tint first equals: previousLast + 1.
+			self assert: tint second >= tint first.
+			self assert: (tint third between: 0 and: styleCount - 1).
+			previousLast := tint second ].
+	self assert: previousLast equals: coverage text size
+]
+
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testTintsOfAFileWithATrailingGapStillHaveNoHole [
+
+	| class coverage data previousLast |
+	class := self entity: FamixJavaClass named: 'Gap'.
+	coverage := self
+		            coverageOnText: self standardText
+		            regions: { (self regionOf: class from: 30 to: 60) }.
+	data := (self exporterOn: coverage) dataStructure.
+	previousLast := 0.
+	(data at: 'tints') do: [ :tint |
+			self assert: tint first equals: previousLast + 1.
+			previousLast := tint second ].
+	self assert: previousLast equals: 120
+]
+
+{ #category : 'tests' }
 MMCLayerHtmlExporterTest >> testTypeOfAnEntityThatIsNotAFamixEntityIsItsClassName [
 	"A region on a plain string: the type is the name of its class, with the neutral color, and no failure."
 
@@ -796,14 +983,16 @@ MMCLayerHtmlExporterTest >> testTypeOfAnEntityThatIsNotAFamixEntityIsItsClassNam
 		            coverageOnText: self standardText
 		            regions: { (self regionOf: 'plain' from: 1 to: 10) }.
 	data := (self exporterOn: coverage) dataStructure.
-	self assert: (data at: 'layers') size equals: 1.
+	self assert: (data at: 'frames') size equals: 1.
+	self assert: (data at: 'entities') size equals: 1.
+	self assert: ((data at: 'entities') first at: 'name') equals: 'plain'.
 	self
-		assert: ((data at: 'layers') first at: 'entityName')
-		equals: 'plain'.
+		assert: ((data at: 'entities') first at: 'type')
+		equals: 'ByteString'.
 	self
 		assert: ((data at: 'types') collect: [ :each | each at: 'name' ])
 		equals: #( 'ByteString' ).
-	self assertIsHexColor: ((data at: 'layers') first at: 'color')
+	self assertIsHexColor: ((data at: 'frames') first at: 'color')
 ]
 
 { #category : 'tests - data' }
@@ -829,20 +1018,23 @@ MMCLayerHtmlExporterTest >> testTypesAreThoseOfTheFileOnlySortedByName [
 		, (palette colorForType: 'Class' depth: 0) asHexString asLowercase
 ]
 
-{ #category : 'tests - json and html' }
-MMCLayerHtmlExporterTest >> testUnreadableFileHasNilPercentagesAndNoLayers [
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testUnreadableFileHasNilPercentagesAndNoFrames [
 
 	| exporter data |
 	exporter := self exporterOn: MMCCoveragePresenter emptyCoverage.
 	data := exporter dataStructure.
-	self assert: (data at: 'layers') isEmpty.
+	self assert: (data at: 'frames') isEmpty.
+	self assert: (data at: 'lines') isEmpty.
+	self assert: (data at: 'lineStarts') isEmpty.
+	self assert: (data at: 'tints') isEmpty.
 	self assert: ((data at: 'metrics') at: 'coveredPercentage') isNil.
 	self assert: ((data at: 'metrics') at: 'finePercentage') isNil.
 	self assert: (exporter jsonString includesSubstring: 'null').
 	self assert: (exporter htmlString includesSubstring: 'id="data"')
 ]
 
-{ #category : 'tests - data' }
+{ #category : 'tests' }
 MMCLayerHtmlExporterTest >> testWithoutPaletteTheColorsAreHexadecimalGrays [
 
 	| exporter data |
@@ -853,7 +1045,8 @@ MMCLayerHtmlExporterTest >> testWithoutPaletteTheColorsAreHexadecimalGrays [
 		            modelName: 'M'
 		            metricsText: ''.
 	data := exporter dataStructure.
-	(data at: 'layers') do: [ :each |
+	self assert: (data at: 'frames') isNotEmpty.
+	(data at: 'frames') do: [ :each |
 		self assertIsHexColor: (each at: 'color') ].
 	(data at: 'types') do: [ :each |
 		self assertIsHexColor: (each at: 'color') ]

@@ -634,12 +634,13 @@ MMCCoveragePresenter >> anchorFileOf: anEntity [
 
 { #category : 'color scheme' }
 MMCCoveragePresenter >> applyColorScheme: aColorScheme [
-	"Apply the current scheme. When its hidden types differ from those of the file inventory, they are given to it and the current file is computed again (the other files are computed again when shown, their labels become '?'; the tree of the files keeps its scroll position); this also rebuilds the palette. Otherwise only the palette is rebuilt and the highlights refreshed. Safe without widgets (nothing to refresh), for a scheme which is not the current one, and when called again while applying."
+	"Apply the current scheme. When its hidden types differ from those of the file inventory, they are given to it and the current file is computed again (the other files are computed again when shown, their labels become '?'; the tree of the files keeps its scroll position); this also rebuilds the palette. Otherwise only the palette is rebuilt and the highlights refreshed. In both cases the layered view is invalidated (see #invalidateLayers): it is rebuilt at once when the Layers tab is shown (colors of the rectangles and of the legend, hidden types, tints, summary), else when the tab is selected. Safe without widgets (nothing to refresh), for a scheme which is not the current one, and when called again while applying."
 
 	(isApplyingColorScheme == true or: [ aColorScheme ~~ colorScheme ])
 		ifTrue: [ ^ self ].
 	(fileCoverage isNil or: [ textPresenter isNil ]) ifTrue: [ ^ self ].
 	isApplyingColorScheme := true.
+	self invalidateLayers.
 	[
 		((modelFiles notNil and: [ currentFile notNil ]) and: [
 			 aColorScheme hiddenTypeNames ~= modelFiles hiddenTypeNames ])
@@ -663,12 +664,13 @@ MMCCoveragePresenter >> applyDecorators [
 
 { #category : 'updating' }
 MMCCoveragePresenter >> applyTheme: aSymbol [
-	"Use the theme aSymbol (#dark or #light): rebuild the palette and the decorations. Raise an Error mentioning the theme, and change nothing, when aSymbol is unknown."
+	"Use the theme aSymbol (#dark or #light): rebuild the palette and the decorations (and the layered view, see #invalidateLayers). Raise an Error mentioning the theme, and change nothing, when aSymbol is unknown."
 
 	self validateTheme: aSymbol.
 	themeIsForced := true.
 	aSymbol = theme ifTrue: [ ^ self ].
 	theme := aSymbol.
+	self invalidateLayers.
 	self buildPalette.
 	self refreshHighlights
 ]
@@ -773,7 +775,7 @@ MMCCoveragePresenter >> buildNavigator [
 
 { #category : 'layers' }
 MMCCoveragePresenter >> buildNotebook [
-	"The source panel is a notebook: the flat text (the same textPresenter) and the layered view."
+	"The source panel is a notebook: the flat text (the same textPresenter) and the layers drawn on the source text (gutter of bars, depth tints and summary table). The pages are built when first selected."
 
 	layersPresenter := self instantiate: MMCLayersPresenter.
 	layersPresenter onSelect: [ :entity | self layerClicked: entity ].
@@ -987,6 +989,19 @@ MMCCoveragePresenter >> currentFileIndex [
 	^ modelFiles
 		  ifNil: [ 0 ]
 		  ifNotNil: [ modelFiles files indexOf: currentFile ]
+]
+
+{ #category : 'layers' }
+MMCCoveragePresenter >> currentLayersKey [
+	"What the layered view shows is computed from: the coverage of the file and the palette (compared by identity: they are rebuilt, never modified), and the settings that change the regions or the colors: the hidden types and the color overrides of the scheme, the theme and the height of the fonts (lines of the text, so rectangles). An Array: the layered view is rebuilt when it differs from layersKey."
+
+	^ {
+		  fileCoverage.
+		  palette.
+		  self colorScheme hiddenTypeNames.
+		  self colorScheme overrides copy.
+		  theme.
+		  MMCFontMetrics fontHeight }
 ]
 
 { #category : 'actions' }
@@ -1210,7 +1225,7 @@ MMCCoveragePresenter >> expandFileTree [
 
 { #category : 'layers' }
 MMCCoveragePresenter >> exportLayersHtml [
-	"Export the layered view of the current file as a self-contained HTML file (in the temporary folder, see MMCLayerHtmlExporter) with the current palette, the model name and the layered summary text, and answer the FileReference. Answer nil without readable file."
+	"Export the layered view of the current file as a self-contained HTML file (in the temporary folder, see MMCLayerHtmlExporter) with the current palette, the model name and the layered summary text, and answer the FileReference. The HTML is the equivalent of the Layers tab: same colors (the tints, the heat colors and the type colors of this presenter), same summary rows, same dimmed alpha. Answer nil without readable file."
 
 	| exporter |
 	self canExportLayers ifFalse: [ ^ nil ].
@@ -1220,6 +1235,12 @@ MMCCoveragePresenter >> exportLayersHtml [
 		            fileName: self layersExportFileName
 		            modelName: self modelName
 		            metricsText: self layeredSummaryText.
+	exporter
+		summaryRows: self layeredSummaryRows;
+		heatColorBlock: [ :depth | self heatColorForDepth: depth ];
+		tintColorBlock: [ :tint | self layerTintColorFor: tint ];
+		underlineColorBlock: [ :tint | self layerUnderlineColorFor: tint ];
+		dimmedAlpha: self dimmedAlpha.
 	^ exporter exportTo: exporter defaultFileReference
 ]
 
@@ -1494,6 +1515,13 @@ MMCCoveragePresenter >> inspectTreeEntity [
 	self inspectAction value: entity
 ]
 
+{ #category : 'layers' }
+MMCCoveragePresenter >> invalidateLayers [
+	"The settings (color scheme, theme, fonts) changed: the layered view must be rebuilt, at once when its tab is shown (see #refreshLayers), else when the tab is selected."
+
+	layersKey := nil
+]
+
 { #category : 'synchronisation' }
 MMCCoveragePresenter >> isEchoOfTreeSelection: anInterval [
 	"Answer true when anInterval is the interval of a region of the entity selected in the tree."
@@ -1503,6 +1531,20 @@ MMCCoveragePresenter >> isEchoOfTreeSelection: anInterval [
 	selected ifNil: [ ^ false ].
 	^ (navigator regionsOf: selected) anySatisfy: [ :region |
 		  region interval = anInterval ]
+]
+
+{ #category : 'layers' }
+MMCCoveragePresenter >> isLayersKeyCurrent [
+	"True when the layered view was built from the current coverage, palette and settings (see #currentLayersKey)."
+
+	| current |
+	layersKey ifNil: [ ^ false ].
+	current := self currentLayersKey.
+	^ layersKey size = current size and: [
+			  layersKey first == current first and: [
+					  layersKey second == current second and: [
+							  (3 to: current size) allSatisfy: [ :index |
+								  (layersKey at: index) = (current at: index) ] ] ] ]
 ]
 
 { #category : 'layers' }
@@ -1552,9 +1594,62 @@ MMCCoveragePresenter >> layerClicked: anEntity [
 ]
 
 { #category : 'layers' }
+MMCCoveragePresenter >> layerEmphasisIntervalsOf: anEntity [
+	"The inclusive character intervals of the regions of anEntity in the current layers, sorted."
+
+	| geometry |
+	geometry := layersPresenter geometry.
+	(geometry isNil or: [ anEntity isNil ]) ifTrue: [ ^ #(  ) ].
+	^ ((geometry rectanglesOf: anEntity) collect: [ :each |
+		   each interval ]) asSortedCollection: [ :a :b |
+		  a first <= b first ]
+]
+
+{ #category : 'layers' }
+MMCCoveragePresenter >> layerTintColorFor: aTint [
+	"The translucent background color of a run of the source text in the Layers tab: the color of the palette of its depth (yellow to red), more saturated when a leaf region covers it; the uncovered color for the depth 0. The alpha keeps the text readable."
+
+	aTint depth = 0 ifTrue: [ ^ palette uncoveredColor alpha: 0.35 ].
+	^ (self heatColorForDepth: aTint depth) alpha: (aTint isFine
+			   ifTrue: [ 0.6 ]
+			   ifFalse: [ 0.35 ])
+]
+
+{ #category : 'layers' }
 MMCCoveragePresenter >> layerTypeNameOf: anEntity [
 
 	^ anEntity ifNotNil: [ MMCTypeName ofClass: anEntity class ]
+]
+
+{ #category : 'layers' }
+MMCCoveragePresenter >> layerUnderlineColorFor: aTint [
+	"The solid underline of the characters covered by a leaf region: the text color of the palette."
+
+	^ palette textColor alpha: 0.75
+]
+
+{ #category : 'layers' }
+MMCCoveragePresenter >> layeredSummaryRows [
+	"Answer the rows of the summary table of the Layers tab (see MMCLayerSummaryFormatter class>>rowFor:scope:files:): the one of the model ('Layered coverage', with the files computed on the total and complete|uncomplete; none without inventory) then the one of the current file ('Current file', when it is readable). The figures are the ones of layeredSummaryText. Nothing is computed here."
+
+	| rows |
+	rows := OrderedCollection new.
+	modelFiles ifNotNil: [
+			| summary |
+			summary := modelFiles layerSummary.
+			rows add: (MMCLayerSummaryFormatter
+					 rowFor: summary
+					 scope: 'Layered coverage'
+					 files: (MMCLayerSummaryFormatter
+							  filesTextFor: summary
+							  fileTotal: modelFiles fileCount
+							  isComplete: modelFiles isComplete)) ].
+	(fileCoverage notNil and: [ fileCoverage isReadable ]) ifTrue: [
+			rows add: (MMCLayerSummaryFormatter
+					 rowFor: fileCoverage layerProfile
+					 scope: 'Current file'
+					 files: '') ].
+	^ rows asArray
 ]
 
 { #category : 'details' }
@@ -1579,11 +1674,12 @@ MMCCoveragePresenter >> layeredSummaryText [
 
 { #category : 'layers' }
 MMCCoveragePresenter >> layersExportFileName [
-	"Answer the name of the file shown (its path relative to the root folder when known)."
+	"Answer the name of the file shown (its path relative to the root folder when known), 'coverage' when no file is shown."
 
-	^ currentFile
-		  ifNotNil: [ currentFile basename ]
-		  ifNil: [ fileCoverage fileReference basename ]
+	currentFile ifNotNil: [ ^ currentFile basename ].
+	^ (fileCoverage notNil and: [ fileCoverage fileReference notNil ])
+		  ifTrue: [ fileCoverage fileReference basename ]
+		  ifFalse: [ 'coverage' ]
 ]
 
 { #category : 'layers' }
@@ -1652,6 +1748,20 @@ MMCCoveragePresenter >> nameOfEntity: anEntity [
 	anEntity isMooseEntity ifFalse: [ ^ '<unnamed>' ].
 	name := anEntity mooseName asString.
 	^ name ifEmpty: [ '<unnamed>' ]
+]
+
+{ #category : 'layers' }
+MMCCoveragePresenter >> nativeOpenCommandFor: aFileReference platform: aPlatformName [
+	"Answer, WITHOUT running it, the shell command opening aFileReference with its default application: macOS open <path>, other platforms xdg-open <path>, Windows cmd /c start with an empty title then <path>. Answer nil when the path cannot be quoted safely. The path is always quoted by shellQuoted: or windowsQuoted:."
+
+	| path quoted |
+	path := aFileReference fullName.
+	aPlatformName == #windows ifTrue: [
+			quoted := self windowsQuoted: path.
+			^ quoted ifNotNil: [ 'cmd /c start "" ' , quoted ] ].
+	aPlatformName == #macOS ifTrue: [
+		^ 'open ' , (self shellQuoted: path) ].
+	^ 'xdg-open ' , (self shellQuoted: path)
 ]
 
 { #category : 'tree' }
@@ -1787,24 +1897,33 @@ MMCCoveragePresenter >> openFileAction: aBlock [
 
 { #category : 'layers' }
 MMCCoveragePresenter >> openInWebBrowser: aFileReference [
-	"Real opening (never run by the tests): the file URL is given to WebBrowser when the class exists in the image, else nothing is done. Answer whether a browser was asked to open it."
+	"Real opening (never run by the tests): runs nativeOpenCommandFor:platform: with LibC (same mechanism as revealInFileManager:). Answer whether the command exited with 0. On failure the user is informed, with the path of the exported file to open by hand."
 
-	| browser |
-	browser := Smalltalk globals at: #WebBrowser ifAbsent: [ nil ].
-	browser ifNil: [ ^ false ].
-	[ browser openOn: aFileReference asUrl asString ]
-		on: Error
-		do: [ :error | ^ false ].
-	^ true
+	| command exitCode |
+	command := self
+		           nativeOpenCommandFor: aFileReference
+		           platform: self nativePlatformName.
+	exitCode := command ifNil: [ nil ] ifNotNil: [
+			            [ LibC runCommand: command ]
+				            on: Error
+				            do: [ :error | nil ] ].
+	exitCode = 0 ifTrue: [ ^ true ].
+	UIManager default inform:
+		'Could not open the browser. The exported file is: '
+		, aFileReference fullName.
+	^ false
 ]
 
 { #category : 'layers' }
 MMCCoveragePresenter >> openLayersInBrowser [
-	"Export the layered view (see exportLayersHtml) and give the FileReference to the openBrowserAction. Answer the FileReference, nil without readable file (nothing is opened)."
+	"Export the layered view (see exportLayersHtml), show its path in the button tooltip and give the FileReference to the openBrowserAction. Answer the FileReference, nil without readable file (nothing is opened)."
 
 	| file |
 	file := self exportLayersHtml.
 	file ifNil: [ ^ nil ].
+	layersPresenter ifNotNil: [
+			layersPresenter openButton help:
+				'Open in browser. Exported file: ' , file fullName ].
 	self openBrowserAction value: file.
 	^ file
 ]
@@ -1956,11 +2075,16 @@ MMCCoveragePresenter >> realignTreeSelectionOn: anEntity [
 
 { #category : 'layers' }
 MMCCoveragePresenter >> rebuildLayers [
-	"Compute the geometry of the current file and give it, with its legend, to the layers presenter."
+	"Compute the geometry (bars of the gutter) and the tints of the current file and give them, with the text and the legend, to the layers presenter."
 
-	| geometry |
+	| geometry colors |
 	fileCoverage isReadable ifFalse: [
 			layersPresenter showGeometry: nil.
+			layersPresenter
+				showSource: nil
+				tints: nil
+				colors: nil
+				underlines: nil.
 			^ self ].
 	geometry := MMCLayerGeometry
 		            for: fileCoverage
@@ -1973,9 +2097,20 @@ MMCCoveragePresenter >> rebuildLayers [
 					colorForType: (self layerTypeNameOf: region entity)
 					depth: row - 1 ];
 		heatColorBlock: [ :depth | self heatColorForDepth: depth ].
-	layersPresenter layerMorph typeNameBlock: [ :entity |
+	layersPresenter typeNameBlock: [ :entity |
 		self layerTypeNameOf: entity ].
 	layersPresenter showGeometry: geometry.
+	colors := Dictionary new.
+	layersPresenter
+		showSource: fileCoverage text
+		tints: (MMCLayerTintPlan for: geometry profile)
+		colors: [ :tint |
+				colors
+					at: tint depth * 2 + (tint isFine
+							 ifTrue: [ 1 ]
+							 ifFalse: [ 0 ])
+					ifAbsentPut: [ self layerTintColorFor: tint ] ]
+		underlines: [ :tint | self layerUnderlineColorFor: tint ].
 	self updateLayersLegendFor: geometry
 ]
 
@@ -2086,22 +2221,33 @@ MMCCoveragePresenter >> refreshHighlights [
 
 { #category : 'layers' }
 MMCCoveragePresenter >> refreshLayers [
-	"Update the layered view, only when its tab is selected (nothing is computed otherwise). The geometry is rebuilt only when the file or the palette changed since the last time; the emphasis, the metrics and the Open in browser button are always refreshed (cheap)."
+	"Update the layered view (Layers tab), only when it is selected (nothing is computed otherwise, the next selection of the tab does it). The geometry and the tints are rebuilt only when the file, the palette or a setting that changes them (see #currentLayersKey) changed since the last time; the emphasis, the summary table and the Open in browser button are always refreshed (cheap)."
 
 	layersPresenter ifNotNil: [
 		layersPresenter openEnabled: self canExportLayers ].
 	(self isLayersTabSelected and: [
 		 fileCoverage notNil and: [ plan notNil ] ]) ifFalse: [ ^ self ].
-	(layersKey notNil and: [
-		 layersKey first == fileCoverage and: [ layersKey second == palette ] ])
-		ifFalse: [
-				self rebuildLayers.
-				layersKey := {
-					             fileCoverage.
-					             palette } ].
-	layersPresenter layerMorph dimmedAlpha: self dimmedAlpha.
-	layersPresenter emphasizedEntity: self emphasizedEntityToApply.
-	layersPresenter metricsText: self layeredSummaryText
+	self isLayersKeyCurrent ifFalse: [
+			self rebuildLayers.
+			layersKey := self currentLayersKey ].
+	layersPresenter dimmedAlpha: self dimmedAlpha.
+	self refreshLayersEmphasis.
+	layersPresenter showSummaryRows: self layeredSummaryRows
+]
+
+{ #category : 'layers' }
+MMCCoveragePresenter >> refreshLayersEmphasis [
+	"Put the emphasized entity (the selected one of the tree, when it has a region in the file) forward in the bars and in the text; when it changed, scroll the text to its first region."
+
+	| entity intervals |
+	entity := self emphasizedEntityToApply.
+	intervals := self layerEmphasisIntervalsOf: entity.
+	(layersPresenter
+		 emphasizedEntity: entity
+		 intervals: intervals
+		 color: palette textColor) ifFalse: [ ^ self ].
+	(entity notNil and: [ intervals notEmpty ]) ifTrue: [
+		layersPresenter scrollToPosition: intervals first first ]
 ]
 
 { #category : 'root folder' }

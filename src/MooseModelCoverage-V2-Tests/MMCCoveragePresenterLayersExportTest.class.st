@@ -223,7 +223,11 @@ MMCCoveragePresenterLayersExportTest >> testExportLayersHtmlWritesTheDocumentOfT
 	html := file readStreamEncoded: 'utf-8'.
 	html := [ html upToEnd ] ensure: [ html close ].
 	self assert: (html includesSubstring: 'id="data"').
-	self assert: (html includesSubstring: '<canvas').
+	self assert: (html includesSubstring: 'id="viewer"').
+	self deny: (html includesSubstring: '<canvas').
+	self assert: (html includesSubstring: '"frames"').
+	self assert: (html includesSubstring: '"tints"').
+	self assert: (html includesSubstring: '"lines"').
 	self assert: (html includesSubstring: '"file":"B.java"').
 	self assert: (html includesSubstring: '"model":"ExportModel"').
 	self assert: (html includesSubstring: 'ClassB').
@@ -326,6 +330,18 @@ MMCCoveragePresenterLayersExportTest >> testOpenLayersInBrowserGivesTheExportedF
 ]
 
 { #category : 'tests' }
+MMCCoveragePresenterLayersExportTest >> testOpenLayersInBrowserPutsTheExportedPathInTheButtonTooltip [
+
+	| presenter answer tooltip |
+	presenter := self newPresenter.
+	presenter showFile: (self fileNamed: 'B.java' of: presenter).
+	answer := presenter openLayersInBrowser.
+	tooltip := presenter layersPresenter openButton help.
+	self assert: (tooltip includesSubstring: answer fullName).
+	self assert: (tooltip includesSubstring: 'Open in browser')
+]
+
+{ #category : 'tests' }
 MMCCoveragePresenterLayersExportTest >> testRealClickOnTheDisabledOpenButtonDoesNothing [
 
 	| presenter |
@@ -350,7 +366,7 @@ MMCCoveragePresenterLayersExportTest >> testRealClickOnTheOpenButtonTriggersTheI
 			presenter selectLayersTab.
 			self
 				waitUpTo: 1000
-				until: [ presenter layersPresenter layerMorph geometry notNil ].
+				until: [ presenter layersPresenter flameRuler geometry notNil ].
 			self assert: presenter layersPresenter openButton isEnabled.
 			self clickCenterOf:
 				presenter layersPresenter openButton adapter widget.
@@ -372,6 +388,24 @@ MMCCoveragePresenterLayersExportTest >> testTheBrowserActionCanBeReplacedAndHasA
 	other := [ :aFile | aFile ].
 	presenter openBrowserAction: other.
 	self assert: presenter openBrowserAction identicalTo: other
+]
+
+{ #category : 'tests' }
+MMCCoveragePresenterLayersExportTest >> testTheButtonTooltipFollowsTheLastExport [
+
+	| presenter first second |
+	presenter := self newPresenter.
+	presenter showFile: (self fileNamed: 'B.java' of: presenter).
+	first := presenter openLayersInBrowser.
+	presenter showFile: (self fileNamed: 'A.java' of: presenter).
+	second := presenter openLayersInBrowser.
+	self deny: first fullName = second fullName.
+	self assert:
+		(presenter layersPresenter openButton help includesSubstring:
+			 second fullName).
+	self deny:
+		(presenter layersPresenter openButton help includesSubstring:
+			 first fullName)
 ]
 
 { #category : 'helpers' }
