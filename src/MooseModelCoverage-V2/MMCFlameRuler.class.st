@@ -27,7 +27,10 @@ Class {
 		'dragging',
 		'grabOffset',
 		'columnIndex',
-		'labelCacheFont'
+		'labelCacheFont',
+		'smoothed',
+		'smoothing',
+		'smoothingRanges'
 	],
 	#category : 'MooseModelCoverage-V2',
 	#package : 'MooseModelCoverage-V2'
@@ -299,6 +302,26 @@ MMCFlameRuler >> dragHandleTo: aPoint [
 	self resizeTo: aPoint
 ]
 
+{ #category : 'smoothing' }
+MMCFlameRuler >> drawArea: anArea offset: anOffset on: aCanvas [
+	"The stretch of a frame in its band, filled with its color (lightened for a leaf), without outline, down to the tails of the band where its level is absent. It goes one pixel below its end: the next stretch of the band, drawn afterwards, covers it, so that no seam shows between two stretches."
+
+	| frame fill shape |
+	frame := anArea frame.
+	shape := self smoothing.
+	fill := self displayColorOf: frame.
+	frame isLeaf ifTrue: [ fill := fill mixed: 0.7 with: Color white ].
+	aCanvas
+		drawPolygon: ((shape
+				  bandPointsOf: frame column
+				  from: (shape extendedTopOf: anArea)
+				  to: (shape extendedBottomOf: anArea) + 1) collect: [ :each |
+				 each + anOffset ])
+		color: fill
+		borderWidth: 0
+		borderColor: Color transparent
+]
+
 { #category : 'drawing' }
 MMCFlameRuler >> drawFrame: aFrame in: aBox on: aCanvas [
 	"The rectangle with its outline, the accent of a leaf, the heavy border of an emphasized one and its vertical name."
@@ -364,7 +387,7 @@ MMCFlameRuler >> drawNameOf: aFrame fill: aColor in: aBox on: aCanvas [
 
 { #category : 'drawing' }
 MMCFlameRuler >> drawOn: aCanvas [
-	"The rectangles, clipped to the ruler, then the handle. Only the rectangles touching the clipping rectangle are visited (binary searches on the lines and on the frames of each column), whatever the number of frames."
+	"The rectangles (or the smoothed polygons, see #smoothed), clipped to the ruler, then the handle. Only the frames touching the clipping rectangle are visited (binary searches on the lines and on the frames of each column), whatever the number of frames."
 
 	super drawOn: aCanvas.
 	layout ifNil: [ ^ self ].
@@ -374,12 +397,56 @@ MMCFlameRuler >> drawOn: aCanvas [
 			clip := clipped clipRect.
 			visible := self visibleLinesIn: clip.
 			visible ifNotNil: [
-					self visibleFramesIn: visible do: [ :each :first :last |
-							| box |
-							box := self boundsOf: each firstLine: first lastLine: last.
-							(box intersects: clip) ifTrue: [
-								self drawFrame: each in: box on: clipped ] ] ].
+					self smoothed
+						ifTrue: [ self drawSmoothedIn: visible clip: clip on: clipped ]
+						ifFalse: [
+								self visibleFramesIn: visible do: [ :each :first :last |
+										| box |
+										box := self boundsOf: each firstLine: first lastLine: last.
+										(box intersects: clip) ifTrue: [
+											self drawFrame: each in: box on: clipped ] ] ] ].
 			self drawHandleOn: clipped ]
+]
+
+{ #category : 'smoothing' }
+MMCFlameRuler >> drawSmoothedIn: aLineInterval clip: aClipRectangle on: aCanvas [
+	"The stacked area chart: the stretches of the visible frames, filled with the color of their entity without any outline (they are pieces of the continuous bands, same colors as the rectangles), then the continuous contour of each boundary (one thin polyline per level, only the visible segments), then the accent of the emphasized frames. Same binary searches as the rectangles."
+
+	| shape offset top bottom accented |
+	shape := self smoothing ifNil: [ ^ self ].
+	offset := self smoothedOffset.
+	top := aClipRectangle top - offset y.
+	bottom := aClipRectangle bottom - offset y.
+	accented := OrderedCollection new.
+	self visibleFramesIn: aLineInterval do: [ :each :first :last |
+			(shape areaOf: each) ifNotNil: [ :area |
+					((area bounds translateBy: offset) intersects: aClipRectangle)
+						ifTrue: [
+								self drawArea: area offset: offset on: aCanvas.
+								(self isAccented: each) ifTrue: [ accented add: area ] ] ] ].
+	1 to: shape columnCount do: [ :level |
+			(shape strokesOf: level from: top to: bottom) do: [ :each |
+				self drawStroke: each offset: offset on: aCanvas ] ].
+	accented do: [ :area |
+			aCanvas
+				drawPolygon: (area pointsTranslatedBy: offset)
+				color: Color transparent
+				borderWidth: 2
+				borderColor: self accentColor ]
+]
+
+{ #category : 'smoothing' }
+MMCFlameRuler >> drawStroke: aPolyline offset: anOffset on: aCanvas [
+	"A thin continuous line through aPolyline (a boundary between two levels), open: the path goes there and back so that the antialiased border is one stroke."
+
+	| points |
+	aPolyline size < 2 ifTrue: [ ^ self ].
+	points := aPolyline collect: [ :each | each + anOffset ].
+	aCanvas
+		drawPolygon: points , points reversed allButFirst allButLast
+		color: Color transparent
+		borderWidth: 1
+		borderColor: (Color black alpha: 0.35)
 ]
 
 { #category : 'accessing' }
@@ -417,10 +484,11 @@ MMCFlameRuler >> flameFraction: aNumberOrNil [
 
 { #category : 'events' }
 MMCFlameRuler >> frameAtPoint: aPoint [
-	"Answer the frame under aPoint (screen coordinates), or nil: the one of the column of the point covering its line, the one starting last (the top one). Binary search, whatever the number of frames."
+	"Answer the frame under aPoint (screen coordinates), or nil: the one of the column of the point covering its line, the one starting last (the top one). Binary search, whatever the number of frames. Smoothed: the frame whose polygon contains the point (see #smoothedFrameAtPoint:)."
 
 	| column data line frames firsts lasts low high i |
 	layout ifNil: [ ^ nil ].
+	self smoothed ifTrue: [ ^ self smoothedFrameAtPoint: aPoint ].
 	column := aPoint x - self bounds left - self horizontalPadding
 	          // self columnWidth + 1.
 	(column between: 1 and: layout columnCount) ifFalse: [ ^ nil ].
@@ -497,6 +565,8 @@ MMCFlameRuler >> geometry: aGeometry [
 	framesByColumn := nil.
 	labelCache := nil.
 	cursorFrames := nil.
+	smoothing := nil.
+	smoothingRanges := nil.
 	self changed.
 	self paragraphProvider ifNotNil: [ :provider | provider manageLayout ]
 ]
@@ -850,6 +920,60 @@ MMCFlameRuler >> side [
 	"The diagram is on the right of the text."
 
 	^ #right
+]
+
+{ #category : 'smoothing' }
+MMCFlameRuler >> smoothed [
+	"Whether the diagram is smoothed: a stacked area chart (oblique borders, see MMCFlameSmoothing) instead of one rectangle per frame (false by default)."
+
+	^ smoothed == true
+]
+
+{ #category : 'smoothing' }
+MMCFlameRuler >> smoothed: aBoolean [
+	"Show the smoothed diagram (true) or the rectangles (false); redrawn at once. The polygons are computed on demand and kept (see #smoothing)."
+
+	smoothed = aBoolean ifTrue: [ ^ self ].
+	smoothed := aBoolean.
+	self changed
+]
+
+{ #category : 'smoothing' }
+MMCFlameRuler >> smoothedFrameAtPoint: aPoint [
+	"The frame whose polygon contains aPoint (screen coordinates), nil elsewhere or while the text is not laid out."
+
+	self currentSpans ifNil: [ ^ nil ].
+	^ (self smoothing ifNil: [ ^ nil ]) frameAt:
+		  aPoint - self smoothedOffset
+]
+
+{ #category : 'smoothing' }
+MMCFlameRuler >> smoothedOffset [
+	"Translation from the coordinates of the smoothed diagram to the ones of the screen."
+
+	^ self bounds left + self horizontalPadding @ self scrollShift y
+]
+
+{ #category : 'smoothing' }
+MMCFlameRuler >> smoothing [
+	"The pure geometry (MMCFlameSmoothing) of the smoothed diagram, in the coordinates of the paragraph (no scroll). Computed once: kept while the lines of the text (see #frameRanges), the layout and the width of the columns stay the same. Nil while the text is not laid out."
+
+	| tops bottoms |
+	self frameRanges ifNil: [ ^ nil ].
+	(smoothing notNil and: [
+			 smoothingRanges == ranges and: [
+				 smoothing columnWidth = self columnWidth ] ]) ifTrue: [
+		^ smoothing ].
+	tops := spansLines collect: [ :each | each top ].
+	bottoms := spansLines collect: [ :each | each bottom ].
+	smoothingRanges := ranges.
+	^ smoothing := MMCFlameSmoothing
+		               frames: self frames
+		               ranges: ranges
+		               columnCount: self columnCount
+		               lineTops: tops
+		               lineBottoms: bottoms
+		               columnWidth: self columnWidth
 ]
 
 { #category : 'cursor' }
