@@ -10,6 +10,12 @@ API conventions (the default unit of the comparison is SIGNIFICANT characters):
 - ratios and metrics: the bare name is SIGNIFICANT (jaccard, divergence, relativeDivergence, ratioA, ratioB, ratioDelta); the 'Raw' suffix gives the raw version (jaccardRaw, divergenceRaw, relativeDivergenceRaw, ratioARaw, ratioBRaw, ratioDeltaRaw).
 - jaccard = |both| / |A union B| (1.0 when the union is empty); divergence = divergenceSize / size (nil when size is 0); relativeDivergence = 1 - jaccard; ratioA/ratioB are covered over size (0..1, nil when size is 0); ratioDelta = (ratioB - ratioA) * 100, in percentage points. All answers are Floats.
 Positions are 1-based and inclusive, in characters. The sets answered are copies.
+
+PHASE B (lazy, cached, per file; never computed at construction, nothing to compute when the state is not #comparable: empty collections or nil, no error):
+- divergence zones (MMCDivergenceZone): divergenceZones (sorted by start then side), onlyAZones, onlyBZones, zoneAt:, zonesInLines:to:, nextZoneAfter:, previousZoneBefore:, significantDivergenceZoneCount (= number of zones). A zone is a raw interval of onlyASet / onlyBSet trimmed of its leading and trailing blanks; intervals made only of blanks are discarded. divergenceZoneCount keeps counting the RAW intervals.
+- entity types (MMCTypeComparison): typeComparisons (by decreasing significantDivergenceSize then name), typeComparisonFor:, typeNames (union of the types of both sides).
+- layers (MMCLayerComparison, secondary and structural): layerComparison, nil when not comparable.
+The caches live in the instance, so MMCCoverageComparison>>invalidate, which drops its file comparisons, drops them too. Result objects keep no model entity: only positions, type names and numbers (and a back reference to this comparison for the zones).
 "
 Class {
 	#name : 'MMCFileComparison',
@@ -28,7 +34,10 @@ Class {
 		'significantBothSet',
 		'significantOnlyASet',
 		'significantOnlyBSet',
-		'significantNeitherSet'
+		'significantNeitherSet',
+		'divergenceZones',
+		'typeComparisonsByName',
+		'layerComparison'
 	],
 	#category : 'MooseModelCoverage-Compare',
 	#package : 'MooseModelCoverage-Compare'
@@ -55,6 +64,21 @@ MMCFileComparison >> bothSet [
 MMCFileComparison >> bothSize [
 
 	^ bothSet size
+]
+
+{ #category : 'private' }
+MMCFileComparison >> computeDivergenceZones [
+	"Answer the zones of both sides sorted by start (the two sides never overlap)."
+
+	| zones |
+	self isComparable ifFalse: [ ^ #(  ) ].
+	zones := OrderedCollection new.
+	zones addAll:
+		(self zonesOf: onlyASet side: #onlyA coverage: coverageA).
+	zones addAll:
+		(self zonesOf: onlyBSet side: #onlyB coverage: coverageB).
+	^ (zones sorted: [ :a :b | a interval first <= b interval first ])
+		  asArray
 ]
 
 { #category : 'private' }
@@ -98,6 +122,25 @@ MMCFileComparison >> computeState [
 	^ coverageA text = coverageB text
 		  ifTrue: [ #comparable ]
 		  ifFalse: [ #textsDiffer ]
+]
+
+{ #category : 'private' }
+MMCFileComparison >> computeTypeComparisons [
+
+	| result intervalsA intervalsB |
+	result := Dictionary new.
+	self isComparable ifFalse: [ ^ result ].
+	intervalsA := self regionIntervalsByTypeIn: coverageA.
+	intervalsB := self regionIntervalsByTypeIn: coverageB.
+	(intervalsA keys asSet
+		 addAll: intervalsB keys;
+		 yourself) do: [ :name |
+			result at: name put: (MMCTypeComparison
+					 typeName: name
+					 intervalsA: (intervalsA at: name ifAbsent: [ #(  ) ])
+					 intervalsB: (intervalsB at: name ifAbsent: [ #(  ) ])
+					 in: self) ].
+	^ result
 ]
 
 { #category : 'accessing' }
@@ -146,6 +189,14 @@ MMCFileComparison >> divergenceZoneCount [
 	^ onlyASet intervalCount + onlyBSet intervalCount
 ]
 
+{ #category : 'divergence zones' }
+MMCFileComparison >> divergenceZones [
+	"Answer the MMCDivergenceZones of the file (see MMCDivergenceZone), sorted by start then side; no zone when the state is not #comparable. Computed on the first request then cached (the coverages are immutable); the answer is a fresh Array."
+
+	^ (divergenceZones ifNil: [
+		   divergenceZones := self computeDivergenceZones ]) copy
+]
+
 { #category : 'testing' }
 MMCFileComparison >> isComparable [
 
@@ -181,6 +232,18 @@ MMCFileComparison >> jaccardRaw [
 		  onlyB: self onlyBSize
 ]
 
+{ #category : 'layers' }
+MMCFileComparison >> layerComparison [
+	"Answer the MMCLayerComparison of the region layers of both models (SECONDARY and structural: it depends on the granularity of the regions of each importer), nil when the state is not #comparable. Computed on the first request then cached; it uses the layer profiles of the file coverages."
+
+	self isComparable ifFalse: [ ^ nil ].
+	^ layerComparison ifNil: [
+			  layerComparison := MMCLayerComparison
+				                     profileA: coverageA layerProfile
+				                     profileB: coverageB layerProfile
+				                     significantSet: coverageA significantSet ]
+]
+
 { #category : 'accessing' }
 MMCFileComparison >> neitherSet [
 
@@ -191,6 +254,15 @@ MMCFileComparison >> neitherSet [
 MMCFileComparison >> neitherSize [
 
 	^ neitherSet size
+]
+
+{ #category : 'divergence zones' }
+MMCFileComparison >> nextZoneAfter: aPosition [
+	"Answer the first divergence zone starting after aPosition, nil when there is none."
+
+	^ self divergenceZones
+		  detect: [ :each | each interval first > aPosition ]
+		  ifNone: [ nil ]
 ]
 
 { #category : 'accessing' }
@@ -205,6 +277,13 @@ MMCFileComparison >> onlyASize [
 	^ onlyASet size
 ]
 
+{ #category : 'divergence zones' }
+MMCFileComparison >> onlyAZones [
+	"Answer the divergence zones covered by A only, in increasing order."
+
+	^ self divergenceZones select: [ :each | each isOnlyA ]
+]
+
 { #category : 'accessing' }
 MMCFileComparison >> onlyBSet [
 
@@ -215,6 +294,13 @@ MMCFileComparison >> onlyBSet [
 MMCFileComparison >> onlyBSize [
 
 	^ onlyBSet size
+]
+
+{ #category : 'divergence zones' }
+MMCFileComparison >> onlyBZones [
+	"Answer the divergence zones covered by B only, in increasing order."
+
+	^ self divergenceZones select: [ :each | each isOnlyB ]
 ]
 
 { #category : 'private' }
@@ -229,6 +315,15 @@ MMCFileComparison >> partitionCovered: aSetA and: aSetB within: aWholeSet [
 		  (a difference: b).
 		  (b difference: a).
 		  (aWholeSet difference: (a union: b)) }
+]
+
+{ #category : 'divergence zones' }
+MMCFileComparison >> previousZoneBefore: aPosition [
+	"Answer the last divergence zone ending before aPosition, nil when there is none."
+
+	^ self divergenceZones reverse
+		  detect: [ :each | each interval last < aPosition ]
+		  ifNone: [ nil ]
 ]
 
 { #category : 'private' }
@@ -290,6 +385,18 @@ MMCFileComparison >> ratioOf: aCoveredSize over: aTotal [
 
 	aTotal = 0 ifTrue: [ ^ nil ].
 	^ (aCoveredSize / aTotal) asFloat
+]
+
+{ #category : 'private' }
+MMCFileComparison >> regionIntervalsByTypeIn: aCoverage [
+	"Answer a dictionary typeName -> intervals of the regions of this type in aCoverage."
+
+	| result |
+	result := Dictionary new.
+	aCoverage regions do: [ :each |
+			(result at: each typeName ifAbsentPut: [ OrderedCollection new ])
+				add: each interval ].
+	^ result
 ]
 
 { #category : 'accessing' }
@@ -366,11 +473,11 @@ MMCFileComparison >> significantDivergenceSize [
 	^ self significantOnlyASize + self significantOnlyBSize
 ]
 
-{ #category : 'accessing' }
+{ #category : 'divergence zones' }
 MMCFileComparison >> significantDivergenceZoneCount [
+	"Answer the number of divergence zones (see divergenceZones: raw intervals trimmed of blanks, those without significant character discarded). divergenceZoneCount keeps the raw count of intervals."
 
-	^ significantOnlyASet intervalCount
-	  + significantOnlyBSet intervalCount
+	^ self divergenceZones size
 ]
 
 { #category : 'accessing' }
@@ -428,4 +535,85 @@ MMCFileComparison >> state [
 	"#comparable, #textsDiffer, #unreadableA, #unreadableB or #unreadableBoth."
 
 	^ state
+]
+
+{ #category : 'entity types' }
+MMCFileComparison >> typeComparisonFor: aTypeName [
+	"Answer the MMCTypeComparison of aTypeName (without prefix, e.g. 'Method'), nil when no region of this type exists in A or B or when the state is not #comparable."
+
+	^ self typeComparisonsByName at: aTypeName ifAbsent: [ nil ]
+]
+
+{ #category : 'entity types' }
+MMCFileComparison >> typeComparisons [
+	"Answer the MMCTypeComparisons of every type present in A or in B, sorted by decreasing significantDivergenceSize then type name; empty when the state is not #comparable. Computed on the first request then cached."
+
+	^ (self typeComparisonsByName values sorted: [ :a :b |
+		   a sortsBefore: b ]) asArray
+]
+
+{ #category : 'private' }
+MMCFileComparison >> typeComparisonsByName [
+	"Answer the cached dictionary typeName -> MMCTypeComparison (do not expose)."
+
+	^ typeComparisonsByName ifNil: [
+		  typeComparisonsByName := self computeTypeComparisons ]
+]
+
+{ #category : 'entity types' }
+MMCFileComparison >> typeNames [
+	"Answer the sorted type names present in A or in B (empty when the state is not #comparable)."
+
+	^ self typeComparisonsByName keys sorted asArray
+]
+
+{ #category : 'private' }
+MMCFileComparison >> typeNamesIn: aCoverage intersecting: anInterval [
+	"Answer the type names of the regions of aCoverage that intersect anInterval."
+
+	^ ((aCoverage regions select: [ :each |
+			    each interval first <= anInterval last and: [
+				    each interval last >= anInterval first ] ]) collect: [ :each |
+		   each typeName ]) asSet
+]
+
+{ #category : 'divergence zones' }
+MMCFileComparison >> zoneAt: aPosition [
+	"Answer the divergence zone containing the character at aPosition, nil when there is none."
+
+	^ self divergenceZones
+		  detect: [ :each | each includesPosition: aPosition ]
+		  ifNone: [ nil ]
+]
+
+{ #category : 'divergence zones' }
+MMCFileComparison >> zonesInLines: aFirstLine to: aLastLine [
+	"Answer the divergence zones that have at least one line between aFirstLine and aLastLine (inclusive), in increasing order."
+
+	^ self divergenceZones select: [ :each |
+		  each firstLine <= aLastLine and: [ each lastLine >= aFirstLine ] ]
+]
+
+{ #category : 'private' }
+MMCFileComparison >> zonesOf: aSet side: aSide coverage: aCoverage [
+	"Answer the zones of the raw intervals of aSet, trimmed of leading and trailing blanks (same rule as MMCFileCoverage>>uncoveredRegions); an interval made only of blanks gives no zone. aCoverage is the one of the covering side."
+
+	| aText result start stop |
+	aText := coverageA text.
+	result := OrderedCollection new.
+	aSet intervalsDo: [ :each |
+			start := each first.
+			stop := each last.
+			[ start <= stop and: [ (aText at: start) isSeparator ] ]
+				whileTrue: [ start := start + 1 ].
+			[ stop >= start and: [ (aText at: stop) isSeparator ] ] whileTrue: [
+				stop := stop - 1 ].
+			start <= stop ifTrue: [
+					result add: (MMCDivergenceZone
+							 interval: (start to: stop)
+							 side: aSide
+							 fileComparison: self
+							 typeNames:
+							 (self typeNamesIn: aCoverage intersecting: (start to: stop))) ] ].
+	^ result
 ]

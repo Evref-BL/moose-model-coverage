@@ -8,7 +8,8 @@ Class {
 		'folder',
 		'modelA',
 		'modelB',
-		'classCounter'
+		'classCounter',
+		'zoneFileComparisonCache'
 	],
 	#category : 'MooseModelCoverage-Compare-Tests',
 	#package : 'MooseModelCoverage-Compare-Tests'
@@ -27,6 +28,65 @@ MMCComparisonTestCase >> addFile: aFileName text: aText coveredA: rangesA covere
 	self writeText: aText to: aFileName.
 	self cover: rangesA on: aFileName in: modelA.
 	self cover: rangesB on: aFileName in: modelB
+]
+
+{ #category : 'helpers' }
+MMCComparisonTestCase >> addTypedFile: aFileName text: aText regionsA: specificationsA regionsB: specificationsB [
+	"Write the file in the fixture folder, then anchor typed entities on it in model A and in model B."
+
+	self writeText: aText to: aFileName.
+	self coverTyped: specificationsA on: aFileName in: modelA.
+	self coverTyped: specificationsB on: aFileName in: modelB
+]
+
+{ #category : 'helpers' }
+MMCComparisonTestCase >> addTypedFiles [
+	"Three comparable files: f1.txt is the zone fixture (raw divergence 25, significant 14); f2.txt is abcdefghij with A Method 1-6 and B Method 1-3 + Attribute 8-9 (divergence 5, 5); f3.txt is abcd with A Class 1-4 + Interface 1-4 and B Class 1-4 (no divergence). Totals: raw 30, significant 19."
+
+	self addZoneFileNamed: 'f1.txt'.
+	self
+		addTypedFile: 'f2.txt'
+		text: 'abcdefghij'
+		regionsA: { {
+				FamixJavaMethod.
+				1.
+				6 } }
+		regionsB: {
+				{
+					FamixJavaMethod.
+					1.
+					3 }.
+				{
+					FamixJavaAttribute.
+					8.
+					9 } }.
+	self
+		addTypedFile: 'f3.txt'
+		text: 'abcd'
+		regionsA: {
+				{
+					FamixJavaClass.
+					1.
+					4 }.
+				{
+					FamixJavaInterface.
+					1.
+					4 } }
+		regionsB: { {
+				FamixJavaClass.
+				1.
+				4 } }
+]
+
+{ #category : 'helpers' }
+MMCComparisonTestCase >> addZoneFileNamed: aFileName [
+	"Add the zoneText file with the zoneRegionsA / zoneRegionsB of the fixture. Raw sets: both 1-4, 7, 22-23 (7); onlyA 5-6, 8-13, 20-21, 24-27 (14); onlyB 14-19, 28, 33-36 (11); neither 29-32 (4). Significant: both 7, onlyA 10, onlyB 4, neither 4 (size 25)."
+
+	self
+		addTypedFile: aFileName
+		text: self zoneText
+		regionsA: self zoneRegionsA
+		regionsB: self zoneRegionsB
 ]
 
 { #category : 'helpers' }
@@ -145,6 +205,19 @@ MMCComparisonTestCase >> cover: aCollectionOfAssociations on: aFileName in: aMod
 				classOn: aFileName
 				from: each key
 				to: each value
+				in: aModel ]
+]
+
+{ #category : 'helpers' }
+MMCComparisonTestCase >> coverTyped: aCollectionOfSpecifications on: aFileName in: aModel [
+	"Anchor one entity per { entity class. start. end } specification."
+
+	aCollectionOfSpecifications do: [ :each |
+			self
+				typedEntityOf: each first
+				on: aFileName
+				from: each second
+				to: each third
 				in: aModel ]
 ]
 
@@ -339,6 +412,24 @@ MMCComparisonTestCase >> tearDown [
 ]
 
 { #category : 'helpers' }
+MMCComparisonTestCase >> typedEntityOf: anEntityClass on: aFileName from: start to: end in: aModel [
+	"Add to aModel an entity of anEntityClass anchored on aFileName between start and end (UTF-16 units, 1-based)."
+
+	| entity anchor |
+	classCounter := classCounter + 1.
+	entity := anEntityClass new.
+	entity name: 'E' , classCounter printString.
+	aModel add: entity.
+	anchor := FamixJavaIndexedFileAnchor new.
+	anchor fileName: aFileName.
+	anchor startPos: start.
+	anchor endPos: end.
+	aModel add: anchor.
+	entity sourceAnchor: anchor.
+	^ entity
+]
+
+{ #category : 'helpers' }
 MMCComparisonTestCase >> whitespaceComparison [
 	"Nine characters a, space, b, LF, tab, c, CR, LF, d: 4 significant ones. A covers all, B covers a, space and b."
 
@@ -380,4 +471,98 @@ MMCComparisonTestCase >> writeText: aString to: aFileName in: aFolder [
 	"UTF-8 without BOM."
 
 	^ self writeBytes: aString utf8Encoded to: aFileName in: aFolder
+]
+
+{ #category : 'helpers' }
+MMCComparisonTestCase >> zoneFileComparison [
+	"The MMCFileComparison of the zone fixture (f.txt), built on the first request of the test then kept: asking again must not add the entities twice."
+
+	^ zoneFileComparisonCache ifNil: [
+		  self addZoneFileNamed: 'f.txt'.
+		  zoneFileComparisonCache := self comparison fileComparisonFor: 'f.txt' ]
+]
+
+{ #category : 'helpers' }
+MMCComparisonTestCase >> zoneRegionsA [
+	"Typed regions of A over zoneText as { entity class. start. end }: Class 1-13 containing Method 3-8 and Method 5-6, Method 20-23 and Attribute 22-27 (partly overlapping)."
+
+	^ {
+		  {
+			  FamixJavaClass.
+			  1.
+			  13 }.
+		  {
+			  FamixJavaMethod.
+			  3.
+			  8 }.
+		  {
+			  FamixJavaMethod.
+			  5.
+			  6 }.
+		  {
+			  FamixJavaMethod.
+			  20.
+			  23 }.
+		  {
+			  FamixJavaAttribute.
+			  22.
+			  27 } }
+]
+
+{ #category : 'helpers' }
+MMCComparisonTestCase >> zoneRegionsB [
+	"Typed regions of B over zoneText: Class 1-4, Method 7-7, Enum 14-19, Method 22-23, Method 28-28 (a tab) and Class 33-36."
+
+	^ {
+		  {
+			  FamixJavaClass.
+			  1.
+			  4 }.
+		  {
+			  FamixJavaMethod.
+			  7.
+			  7 }.
+		  {
+			  FamixJavaEnum.
+			  14.
+			  19 }.
+		  {
+			  FamixJavaMethod.
+			  22.
+			  23 }.
+		  {
+			  FamixJavaMethod.
+			  28.
+			  28 }.
+		  {
+			  FamixJavaClass.
+			  33.
+			  36 } }
+]
+
+{ #category : 'helpers' }
+MMCComparisonTestCase >> zoneText [
+	"36 characters, 11 of them blank: abcde, space, fg, LF, tab, hijk, 2 spaces, l, CR, LF, mnop, space, qrs, tab, tuvw, space, xy, tab. Blanks at 6, 9, 10, 15, 16, 18, 19, 24, 28, 33, 36. Lines: 1-9, 10-19 (CRLF), 20-36."
+
+	^ String streamContents: [ :s |
+			  s
+				  nextPutAll: 'abcde';
+				  space;
+				  nextPutAll: 'fg';
+				  nextPut: Character lf;
+				  tab;
+				  nextPutAll: 'hijk';
+				  space;
+				  space;
+				  nextPut: $l;
+				  nextPut: Character cr;
+				  nextPut: Character lf;
+				  nextPutAll: 'mnop';
+				  space;
+				  nextPutAll: 'qrs';
+				  tab;
+				  nextPutAll: 'tuvw';
+				  space;
+				  nextPutAll: 'xy';
+				  tab ]
 ]

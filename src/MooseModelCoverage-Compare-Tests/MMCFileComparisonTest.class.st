@@ -103,11 +103,12 @@ MMCFileComparisonTest >> testDisjointCoveragesHaveNoCommonCharacter [
 
 { #category : 'tests' }
 MMCFileComparisonTest >> testDivergenceZoneCountOfHandComputedCase [
+	"Raw intervals: onlyA 1-4 and onlyB 8-11, so 2. The zones are those two intervals, neither has a blank at its borders (ab c, g hi), so the significant count is 2 as well."
 
 	self assert: self handComparison divergenceZoneCount equals: 2.
 	self
 		assert: self handComparison significantDivergenceZoneCount
-		equals: 4
+		equals: 2
 ]
 
 { #category : 'tests' }
@@ -535,6 +536,19 @@ MMCFileComparisonTest >> testSignificantSetsOfHandComputedCase [
 	self assert: (self intervalsOf: c significantNeitherSet) equals: {
 			(12 to: 12).
 			(14 to: 15) }
+]
+
+{ #category : 'tests' }
+MMCFileComparisonTest >> testSignificantSetsOfHandComputedCaseKeepFourIntervals [
+	"What the significant divergence zone count counted in phase A: the blank inside each raw interval splits the significant sets (onlyA 1-2 and 4, onlyB 8 and 10-11). The sets themselves are unchanged."
+
+	| c |
+	c := self handComparison.
+	self
+		assert: c significantOnlyASet intervalCount
+			+ c significantOnlyBSet intervalCount
+		equals: 4.
+	self assert: c significantDivergenceSize equals: 6
 ]
 
 { #category : 'tests' }

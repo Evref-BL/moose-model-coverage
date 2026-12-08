@@ -8,6 +8,8 @@ Verdict, computed at creation WITHOUT reading any file text, in this order: #nil
 Warnings (see MMCComparisonWarning): #sameModel when both sides are the same model (accepted), #fileOnlyInA / #fileOnlyInB (one per file), #externalFile (relative name that is an absolute path) at creation; #textsDiffer, #unreadableInA/B and #outOfBoundsAnchors (with count, per side) for the files already computed.
 
 Files: commonFileNames are the relative names present on both sides, sorted like MMCModelFiles>>files (lowercase). fileComparisonFor: computes lazily one MMCFileComparison (cached; the text of the file is read once per side by MMCModelFiles). A file whose texts differ is excluded (state #textsDiffer). summary aggregates only the files already computed (call computeAll or use fullSummary for the exact global value). rankedByDivergence sorts the computed comparable files by decreasing significantDivergenceSize, then decreasing relativeDivergence, then lowercase name. Default unit: significant characters (see MMCFileComparison). invalidate drops the comparisons and invalidates both MMCModelFiles.
+
+PHASE B: entity types and layers aggregated over the files ALREADY computed and comparable (never computing a file by themselves; the full... versions call computeAll first): typeComparisons / fullTypeComparisons (MMCTypeComparison summed per type, shares measured against the total divergence of those files), typeNamesOnlyInA / typeNamesOnlyInB, layerSummary / fullLayerSummary (MMCLayerComparisonSummary, secondary: depths depend on the granularity of the regions of each importer). Filters for a view, all on the computed files, sorted like rankedByDivergence and empty when incomparable: comparisonsWithState:, divergentComparisons (significantDivergenceSize > 0), identicalComparisons (comparable with no significant divergence), excludedComparisons (not comparable), comparisonsInvolvingType: (divergence of the type > 0). The divergence zones, type and layer comparisons are cached in the MMCFileComparisons, so invalidate drops them as well. The result objects keep no model entity.
 "
 Class {
 	#name : 'MMCCoverageComparison',
@@ -98,6 +100,32 @@ MMCCoverageComparison >> commonFileNames [
 	^ commonNames copy
 ]
 
+{ #category : 'private' }
+MMCCoverageComparison >> comparableFileComparisons [
+	"Answer the computed MMCFileComparisons that are comparable, in commonFileNames order."
+
+	^ self computedFileComparisons select: [ :each | each isComparable ]
+]
+
+{ #category : 'filters' }
+MMCCoverageComparison >> comparisonsInvolvingType: aTypeName [
+	"Answer the computed comparable files where the divergence attributed to the type aTypeName (see MMCFileComparison>>typeComparisonFor:) is not 0, sorted like rankedByDivergence."
+
+	^ self rankedByDivergence select: [ :each |
+			  (each typeComparisonFor: aTypeName)
+				  ifNil: [ false ]
+				  ifNotNil: [ :typeComparison | typeComparison divergenceSize > 0 ] ]
+]
+
+{ #category : 'filters' }
+MMCCoverageComparison >> comparisonsWithState: aState [
+	"Answer the computed MMCFileComparisons whose state is aState (#comparable, #textsDiffer, #unreadableA, #unreadableB, #unreadableBoth), sorted like rankedByDivergence. Empty when incomparable."
+
+	^ self sortedByDivergence:
+		  (self computedFileComparisons select: [ :each |
+			   each state = aState ])
+]
+
 { #category : 'actions' }
 MMCCoverageComparison >> computeAll [
 	"Compute the comparison of every common file (nothing when incomparable)."
@@ -158,6 +186,22 @@ MMCCoverageComparison >> differentRootFoldersVerdict [
 		  details: details
 ]
 
+{ #category : 'filters' }
+MMCCoverageComparison >> divergentComparisons [
+	"Answer the computed comparable files whose significantDivergenceSize is not 0, sorted like rankedByDivergence."
+
+	^ self rankedByDivergence select: [ :each |
+		  each significantDivergenceSize > 0 ]
+]
+
+{ #category : 'filters' }
+MMCCoverageComparison >> excludedComparisons [
+	"Answer the computed files whose state is not #comparable (texts differ, unreadable), sorted like rankedByDivergence (that is by name, their sizes being 0)."
+
+	^ self sortedByDivergence:
+		  (self computedFileComparisons reject: [ :each | each isComparable ])
+]
+
 { #category : 'private' }
 MMCCoverageComparison >> explicitRootOf: aModel [
 	"Answer the explicit rootFolder attribute of aModel (String or FileReference), nil when absent or empty."
@@ -216,12 +260,36 @@ MMCCoverageComparison >> filesB [
 	^ filesB
 ]
 
+{ #category : 'layers' }
+MMCCoverageComparison >> fullLayerSummary [
+	"Compute every common file, then answer the layerSummary."
+
+	self computeAll.
+	^ self layerSummary
+]
+
 { #category : 'accessing' }
 MMCCoverageComparison >> fullSummary [
 	"Compute every common file, then answer the summary."
 
 	self computeAll.
 	^ self summary
+]
+
+{ #category : 'entity types' }
+MMCCoverageComparison >> fullTypeComparisons [
+	"Compute every common file, then answer the typeComparisons."
+
+	self computeAll.
+	^ self typeComparisons
+]
+
+{ #category : 'filters' }
+MMCCoverageComparison >> identicalComparisons [
+	"Answer the computed comparable files without any significant divergence (a divergence made only of blanks does not count), sorted like rankedByDivergence."
+
+	^ self rankedByDivergence select: [ :each |
+		  each significantDivergenceSize = 0 ]
 ]
 
 { #category : 'accessing' }
@@ -264,6 +332,15 @@ MMCCoverageComparison >> labelA [
 MMCCoverageComparison >> labelB [
 
 	^ modelB ifNil: [ 'nil' ] ifNotNil: [ :m | m name ]
+]
+
+{ #category : 'layers' }
+MMCCoverageComparison >> layerSummary [
+	"Answer the MMCLayerComparisonSummary of the files ALREADY computed and comparable (the layer comparison of each of them is computed on demand and cached in it; see fullLayerSummary). SECONDARY: depths depend on the granularity of the regions of each importer. Empty when incomparable."
+
+	^ MMCLayerComparisonSummary comparisons:
+		  (self comparableFileComparisons collect: [ :each |
+			   each layerComparison ])
 ]
 
 { #category : 'private' }
@@ -360,16 +437,7 @@ MMCCoverageComparison >> printOn: aStream [
 MMCCoverageComparison >> rankedByDivergence [
 	"Answer the computed comparable MMCFileComparisons by decreasing significantDivergenceSize, then decreasing relativeDivergence, then lowercase relative name. Use computeAll first to rank every file."
 
-	^ (self computedFileComparisons select: [ :each | each isComparable ])
-		  sorted: [ :a :b |
-				  a significantDivergenceSize ~= b significantDivergenceSize
-					  ifTrue: [
-					  a significantDivergenceSize > b significantDivergenceSize ]
-					  ifFalse: [
-							  a relativeDivergence ~= b relativeDivergence
-								  ifTrue: [ a relativeDivergence > b relativeDivergence ]
-								  ifFalse: [
-								  a relativeName asLowercase <= b relativeName asLowercase ] ] ]
+	^ self sortedByDivergence: self comparableFileComparisons
 ]
 
 { #category : 'accessing' }
@@ -445,6 +513,24 @@ MMCCoverageComparison >> sideOfA: aBooleanA b: aBooleanB [
 	^ nil
 ]
 
+{ #category : 'private' }
+MMCCoverageComparison >> sortedByDivergence: aCollectionOfFileComparisons [
+	"Sort by decreasing significantDivergenceSize, then decreasing relativeDivergence (nil counts as 0), then lowercase relative name."
+
+	^ aCollectionOfFileComparisons sorted: [ :a :b |
+			  a significantDivergenceSize ~= b significantDivergenceSize
+				  ifTrue: [
+				  a significantDivergenceSize > b significantDivergenceSize ]
+				  ifFalse: [
+						  | relativeA relativeB |
+						  relativeA := a relativeDivergence ifNil: [ 0 ].
+						  relativeB := b relativeDivergence ifNil: [ 0 ].
+						  relativeA ~= relativeB
+							  ifTrue: [ relativeA > relativeB ]
+							  ifFalse: [
+							  a relativeName asLowercase <= b relativeName asLowercase ] ] ]
+]
+
 { #category : 'accessing' }
 MMCCoverageComparison >> summary [
 	"Aggregate of the files already computed (empty when incomparable); see fullSummary for an exact global value."
@@ -455,6 +541,40 @@ MMCCoverageComparison >> summary [
 		  commonFileCount: commonNames size
 		  filesOnlyA: namesOnlyA size
 		  filesOnlyB: namesOnlyB size
+]
+
+{ #category : 'entity types' }
+MMCCoverageComparison >> typeComparisons [
+	"Answer one MMCTypeComparison per entity type, summed over the files ALREADY computed and comparable (nothing is computed here; see fullTypeComparisons), sorted by decreasing significantDivergenceSize then type name. The share of each type is measured against the total divergence of these files. Empty when incomparable."
+
+	| files names |
+	files := self comparableFileComparisons.
+	names := Set new.
+	files do: [ :each | names addAll: each typeNames ].
+	^ (names collect: [ :name |
+			   MMCTypeComparison sum: (files collect: [ :each |
+						    (each typeComparisonFor: name) ifNil: [
+								    MMCTypeComparison
+									    typeName: name
+									    intervalsA: #(  )
+									    intervalsB: #(  )
+									    in: each ] ]) ]) sorted: [ :a :b | a sortsBefore: b ]
+]
+
+{ #category : 'entity types' }
+MMCCoverageComparison >> typeNamesOnlyInA [
+	"Answer the sorted type names that have regions in A and none in B over the files already computed and comparable."
+
+	^ ((self typeComparisons select: [ :each | each isOnlyInA ])
+		   collect: [ :each | each typeName ]) sorted
+]
+
+{ #category : 'entity types' }
+MMCCoverageComparison >> typeNamesOnlyInB [
+	"Answer the sorted type names that have regions in B and none in A over the files already computed and comparable."
+
+	^ ((self typeComparisons select: [ :each | each isOnlyInB ])
+		   collect: [ :each | each typeName ]) sorted
 ]
 
 { #category : 'private' }
