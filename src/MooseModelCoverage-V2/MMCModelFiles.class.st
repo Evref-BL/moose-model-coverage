@@ -228,6 +228,14 @@ MMCModelFiles >> isReadable: aFile [
 	^ aFile isFile and: [ aFile size > 0 ]
 ]
 
+{ #category : 'coverage' }
+MMCModelFiles >> layerSummary [
+	"Answer the aggregate of the layer profiles of the files whose coverage is computed (no coverage is computed here; fileCount is the number of computed files, see isComplete)."
+
+	^ MMCLayerSummary fromProfiles:
+		  (coverages values collect: [ :each | each layerProfile ])
+]
+
 { #category : 'private' }
 MMCModelFiles >> registerFile: aFile entries: entries [
 

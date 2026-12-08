@@ -11,7 +11,8 @@ Class {
 		'depths',
 		'lineStarts',
 		'lineContentEnds',
-		'lineBreakEnds'
+		'lineBreakEnds',
+		'layerProfile'
 	],
 	#category : 'MooseModelCoverage-V2',
 	#package : 'MooseModelCoverage-V2'
@@ -251,6 +252,13 @@ MMCFileCoverage >> isReadable [
 	"Answer whether the file text could be read."
 
 	^ readResult isReadable
+]
+
+{ #category : 'layers' }
+MMCFileCoverage >> layerProfile [
+	"Answer the layered profile of the regions, computed on first request then cached (a file coverage is immutable)."
+
+	^ layerProfile ifNil: [ layerProfile := MMCLayerProfile for: self ]
 ]
 
 { #category : 'lines' }
