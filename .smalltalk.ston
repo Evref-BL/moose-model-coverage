@@ -57,7 +57,15 @@ SmalltalkCISpec {
 			#MMCLayerTintTest,
 			#MMCLayerTintPlanTest,
 			#MMCCoveragePresenterNativeOpenTest,
-			#MMCCoveragePresenterLayerColorsTest
+			#MMCCoveragePresenterLayerColorsTest,
+			#MMCComparisonVerdictTest,
+			#MMCComparisonWarningTest,
+			#MMCComparisonSegmentTest,
+			#MMCFileComparisonTest,
+			#MMCComparisonSummaryTest,
+			#MMCCoverageComparisonVerdictTest,
+			#MMCCoverageComparisonTest,
+			#MMCCoverageComparisonWarningsTest
 		],
 		#failOnZeroTests : true,
 		#defaultTimeout : 60
