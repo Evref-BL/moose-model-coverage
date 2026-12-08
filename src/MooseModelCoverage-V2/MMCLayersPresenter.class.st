@@ -21,8 +21,7 @@ Class {
 		'summaryHeaders',
 		'summaryRows',
 		'wrapCheckBox',
-		'scrollbarRuler',
-		'smoothCheckBox'
+		'scrollbarRuler'
 	],
 	#category : 'MooseModelCoverage-V2',
 	#package : 'MooseModelCoverage-V2'
@@ -92,7 +91,6 @@ MMCLayersPresenter >> defaultLayout [
 			  lineHeight + (MMCFontMetrics scaled: 8) * (summaryRows size + 1);
 		  add: (SpBoxLayout newLeftToRight
 				   add: wrapCheckBox;
-				   add: smoothCheckBox;
 				   add: openButton
 				   width:
 					   (MMCFontMetrics buttonWidthFor: 'Open in browser' minimum: 110);
@@ -202,13 +200,6 @@ MMCLayersPresenter >> initializePresenters [
 			'Wrap the long lines of the source text at the width of the panel. Off: one source line is one visual line.';
 		state: false;
 		whenChangedDo: [ :state | self wrapChanged: state ].
-	smoothCheckBox := self newCheckBox.
-	smoothCheckBox
-		label: 'Smooth';
-		help:
-			'Smooth the flame diagram into a stacked area chart: the bands of the nested frames are stacked from the left and their borders slope between the lines where a frame starts or ends. Off: one rectangle per frame.';
-		state: false;
-		whenChangedDo: [ :state | self smoothChanged: state ].
 	legendMorph := MMCLayerLegendMorph new.
 	legendPresenter := self instantiate: SpMorphPresenter.
 	legendPresenter morph: legendMorph.
@@ -402,33 +393,6 @@ MMCLayersPresenter >> showSummaryRows: aCollection [
 						(row ifNil: [ '' ] ifNotNil: [ :texts | texts at: column ]) ] ]
 ]
 
-{ #category : 'smoothing' }
-MMCLayersPresenter >> smoothChanged: aBoolean [
-	"The Smooth check box changed: the ruler draws polygons (true) or rectangles (false), redrawn at once; its width, the text and the tints are untouched."
-
-	gutterRuler smoothed: aBoolean
-]
-
-{ #category : 'smoothing' }
-MMCLayersPresenter >> smoothCheckBox [
-
-	^ smoothCheckBox
-]
-
-{ #category : 'smoothing' }
-MMCLayersPresenter >> smoothFlame [
-	"Whether the flame diagram is smoothed into a stacked area chart (false by default). The option is the state of the check box: it stays through the files and the tabs."
-
-	^ smoothCheckBox state
-]
-
-{ #category : 'smoothing' }
-MMCLayersPresenter >> smoothFlame: aBoolean [
-	"Check or uncheck Smooth (the diagram follows at once)."
-
-	smoothCheckBox state: aBoolean
-]
-
 { #category : 'accessing' }
 MMCLayersPresenter >> sourcePresenter [
 
@@ -451,7 +415,6 @@ MMCLayersPresenter >> sourceWidgetBuilt [
 	| widget |
 	widget := self sourceWidget.
 	widget ifNil: [ ^ self ].
-	gutterRuler smoothed: smoothCheckBox state.
 	widget vScrollbarShowNever.
 	widget withRuler: gutterRuler.
 	widget withRuler: scrollbarRuler.

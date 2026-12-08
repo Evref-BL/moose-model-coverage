@@ -166,13 +166,6 @@ MMCCoveragePresenterLayersTextTest >> alignmentRowsOf: aPresenter named: someNam
 ]
 
 { #category : 'helpers' }
-MMCCoveragePresenterLayersTextTest >> alphasOf: aPresenter [
-
-	^ (aPresenter decorators collect: [ :each |
-		   each highlightColor alpha ]) asArray
-]
-
-{ #category : 'helpers' }
 MMCCoveragePresenterLayersTextTest >> assertFrameAtPointAgreesWithTheExhaustiveSearchIn: aPresenter [
 	"Over a grid of points covering the ruler and a margin around it: the frame under each point is the one of an exhaustive search (except on the borders), and the grid hits many frames. Answer the number of hits."
 	| ruler bounds hits mismatches |
@@ -236,30 +229,6 @@ MMCCoveragePresenterLayersTextTest >> assertFramesAligned: someNames in: aPresen
 				precision: 1 ]
 ]
 
-{ #category : 'helpers - smooth' }
-MMCCoveragePresenterLayersTextTest >> assertPolygonsAlignedOnTheParagraphLinesIn: aPresenter [
-	"Each polygon starts at the top of the paragraph line of its first line and ends at the bottom of the one of its last line (1 pixel). Answer the number of polygons."
-
-	| ruler textArea lines offset |
-	ruler := aPresenter layersPresenter flameRuler.
-	textArea := aPresenter layersPresenter sourceWidget textArea.
-	lines := textArea paragraph lines.
-	offset := ruler smoothedOffset y.
-	ruler smoothing areas do: [ :area |
-			| range |
-			range := ruler frameRanges at: area frame.
-			self
-				assert: area bounds top + offset
-				closeTo: (lines at: range first) top + textArea boundsInWorld top
-				precision: 1.
-			self
-				assert: area bounds bottom + offset
-				closeTo:
-				(lines at: range last) bottom + textArea boundsInWorld top
-				precision: 1 ].
-	^ ruler smoothing areas size
-]
-
 { #category : 'helpers' }
 MMCCoveragePresenterLayersTextTest >> assertScrollbarFollowsThePaneOf: aPresenter [
 	"The value of the thumb is the one of the pane, its size is the one of the visible share of the text."
@@ -277,14 +246,6 @@ MMCCoveragePresenterLayersTextTest >> bringToFrontWindowOf: aPresenter [
 
 	(aPresenter layersPresenter flameRuler ownerThatIsA: SystemWindow)
 		ifNotNil: [ :aWindow | aWindow comeToFront ]
-]
-
-{ #category : 'helpers - smooth' }
-MMCCoveragePresenterLayersTextTest >> centreOfPolygonOf: anEntityName in: aPresenter [
-	"The centre of the bounds of the polygon of the entity, in screen coordinates."
-
-	^ (self polygonOf: anEntityName in: aPresenter) bounds center
-	  + aPresenter layersPresenter flameRuler smoothedOffset
 ]
 
 { #category : 'helpers' }
@@ -326,28 +287,6 @@ MMCCoveragePresenterLayersTextTest >> clickFrameOf: anEntity in: aPresenter [
 			(previous = box and: [ ruler bounds containsPoint: target ]) or: [
 					previous := box.
 					false ] ].
-	self clickAt: target.
-	self waitUpTo: 400 until: [ false ]
-]
-
-{ #category : 'helpers - smooth' }
-MMCCoveragePresenterLayersTextTest >> clickPolygonOf: anEntity in: aPresenter [
-	"Put the window in front, scroll the text to the first line of the first frame of anEntity, wait until its polygon is still, then click (press and release of the left button) at the centre of the polygon."
-
-	| layers ruler frame previous target |
-	self bringToFrontWindowOf: aPresenter.
-	layers := aPresenter layersPresenter.
-	ruler := layers flameRuler.
-	frame := (ruler layout framesOf: anEntity) first.
-	layers scrollToPosition: frame interval first.
-	self waitUpTo: 300 until: [ false ].
-	self waitUpTo: 3000 until: [
-			target := (ruler smoothing areaOf: frame) bounds center
-			          + ruler smoothedOffset.
-			(previous = target and: [ ruler bounds containsPoint: target ])
-				or: [
-						previous := target.
-						false ] ].
 	self clickAt: target.
 	self waitUpTo: 400 until: [ false ]
 ]
@@ -410,16 +349,6 @@ MMCCoveragePresenterLayersTextTest >> frameOfEntityNamed: aName in: aPresenter [
 
 	^ (aPresenter layersPresenter flameRuler layout framesOf:
 		   (entities at: aName)) first
-]
-
-{ #category : 'helpers - smooth' }
-MMCCoveragePresenterLayersTextTest >> frameSamplesOf: aRuler [
-	"The frames under a grid of points covering the ruler (an Array, in the order of the grid, nil where none)."
-
-	^ Array streamContents: [ :stream |
-			  aRuler bounds left to: aRuler bounds right by: 3 do: [ :x |
-					  aRuler bounds top to: aRuler bounds bottom by: 5 do: [ :y |
-					  stream nextPut: (aRuler frameAtPoint: x @ y) ] ] ]
 ]
 
 { #category : 'helpers' }
@@ -560,14 +489,6 @@ MMCCoveragePresenterLayersTextTest >> paragraphLineCountOf: aPresenter [
 		  size
 ]
 
-{ #category : 'helpers - smooth' }
-MMCCoveragePresenterLayersTextTest >> polygonOf: anEntityName in: aPresenter [
-	"The polygon (MMCFlameArea, coordinates of the paragraph) of the first frame of the entity named anEntityName."
-
-	^ aPresenter layersPresenter flameRuler smoothing areaOf:
-		  (self frameOfEntityNamed: anEntityName in: aPresenter)
-]
-
 { #category : 'helpers' }
 MMCCoveragePresenterLayersTextTest >> pressMouseAt: aPoint [
 	"Dispatch a synthetic press of the left button at aPoint (screen coordinates), without release."
@@ -678,30 +599,10 @@ MMCCoveragePresenterLayersTextTest >> singleLongLineText [
 	^ String new: 3000 withAll: $z
 ]
 
-{ #category : 'helpers - smooth' }
-MMCCoveragePresenterLayersTextTest >> smoothRulerOf: aPresenter [
-	"The flame ruler of the Layers tab with Smooth checked (the diagram redrawn and the polygons computed)."
-
-	| ruler |
-	aPresenter layersPresenter smoothFlame: true.
-	ruler := aPresenter layersPresenter flameRuler.
-	self waitUpTo: 3000 until: [ ruler smoothing isNotNil ].
-	self waitUpTo: 300 until: [ false ].
-	^ ruler
-]
-
 { #category : 'helpers' }
 MMCCoveragePresenterLayersTextTest >> systemWindowCount [
 
 	^ World submorphs count: [ :each | each isSystemWindow ]
-]
-
-{ #category : 'helpers - smooth' }
-MMCCoveragePresenterLayersTextTest >> taperedCornerOfPolygonOf: anEntityName in: aPresenter [
-	"A point (screen coordinates) inside the bounds of the polygon of the entity, one pixel from its bottom right corner, which is cut by the oblique edge: outside the polygon."
-
-	^ (self polygonOf: anEntityName in: aPresenter) bounds bottomRight
-	  - (1 @ 1) + aPresenter layersPresenter flameRuler smoothedOffset
 ]
 
 { #category : 'helpers' }
@@ -865,26 +766,6 @@ MMCCoveragePresenterLayersTextTest >> testChangesMadeOnFlatAreAppliedWhenTheLaye
 			self assert: presenter layersPresenter summaryTexts equals: presenter layeredSummaryRows ]
 ]
 
-{ #category : 'tests - smooth' }
-MMCCoveragePresenterLayersTextTest >> testCheckingSmoothMakesTheRulerSmoothedAndUncheckingGivesTheRectanglesBack [
-
-	| presenter layers |
-	presenter := self newPresenter.
-	presenter showFile: (self fileNamed: 'B.java' of: presenter).
-	self withOpenWindowOf: presenter do: [ :window |
-			self openLayersOf: presenter.
-			layers := presenter layersPresenter.
-			layers smoothFlame: true.
-			self waitUpTo: 1000 until: [ layers flameRuler smoothed ].
-			self assert: layers smoothFlame.
-			self assert: layers flameRuler smoothed.
-			self assert: layers flameRuler smoothing isNotNil.
-			layers smoothFlame: false.
-			self waitUpTo: 1000 until: [ layers flameRuler smoothed not ].
-			self deny: layers smoothFlame.
-			self deny: layers flameRuler smoothed ]
-]
-
 { #category : 'tests - wrap and scroll bar' }
 MMCCoveragePresenterLayersTextTest >> testCheckingWrapLinesWrapsTheSourceTextAndTheFramesFollowTheLines [
 	"On a file of one long line the wrapped paragraph has several visual lines; the frames start and end on the lines of their characters."
@@ -986,29 +867,6 @@ MMCCoveragePresenterLayersTextTest >> testClickOnAPartlyHiddenFrameScrollsTheTex
 			self assert: pane offset y <= top ]
 ]
 
-{ #category : 'tests - smooth' }
-MMCCoveragePresenterLayersTextTest >> testClickOnAPolygonSelectsTheEntityInTheTree [
-
-	| presenter layers |
-	presenter := self newPresenter.
-	presenter showFile: (self fileNamed: 'B.java' of: presenter).
-	self withOpenWindowOf: presenter do: [ :window |
-			self openLayersOf: presenter.
-			layers := presenter layersPresenter.
-			self smoothRulerOf: presenter.
-			self clickPolygonOf: (entities at: 'spread2') in: presenter.
-			self
-				assert: presenter treePresenter selection selectedItem
-				identicalTo: (entities at: 'spread2').
-			self
-				assert: layers flameRuler emphasizedEntity
-				identicalTo: (entities at: 'spread2').
-			self clickPolygonOf: (entities at: 'spread4') in: presenter.
-			self
-				assert: presenter treePresenter selection selectedItem
-				identicalTo: (entities at: 'spread4') ]
-]
-
 { #category : 'tests' }
 MMCCoveragePresenterLayersTextTest >> testClickOnTheHandleSelectsNothingAndHasNoTooltip [
 
@@ -1029,23 +887,6 @@ MMCCoveragePresenterLayersTextTest >> testClickOnTheHandleSelectsNothingAndHasNo
 			self assert: (ruler tooltipAt: center) isNil.
 			self moveMouseTo: center buttons: 0.
 			self assert: ruler balloonText isNil ]
-]
-
-{ #category : 'tests - smooth' }
-MMCCoveragePresenterLayersTextTest >> testClickingTheSmoothCheckBoxChecksIt [
-	"The check box really drives the ruler (its state changes, not only the setter)."
-
-	| presenter layers |
-	presenter := self newPresenter.
-	presenter showFile: (self fileNamed: 'B.java' of: presenter).
-	self withOpenWindowOf: presenter do: [ :window |
-			self openLayersOf: presenter.
-			layers := presenter layersPresenter.
-			layers smoothCheckBox state: true.
-			self assert: layers flameRuler smoothed.
-			self assert: layers smoothFlame.
-			layers smoothCheckBox state: false.
-			self deny: layers flameRuler smoothed ]
 ]
 
 { #category : 'tests - scrollbar' }
@@ -1421,37 +1262,6 @@ MMCCoveragePresenterLayersTextTest >> testFractionPersistsAfterChangingOfFile [
 				precision: 0.03 ]
 ]
 
-{ #category : 'tests - smooth' }
-MMCCoveragePresenterLayersTextTest >> testFrameAtPointInTheMiddleOfABandInSmoothedModeIsTheFrameOfThatBand [
-	"With Smooth checked, the point at the middle of a line of a frame (the ordinate of the middle of the line, the abscissa halfway between the boundaries of its column) is inside its band, far from any border: the frame under it is that frame, as well as its tooltip, for every frame of the diagram."
-
-	| presenter ruler checked |
-	presenter := self newPresenter.
-	presenter showFile: (self fileNamed: 'B.java' of: presenter).
-	self withOpenWindowOf: presenter do: [ :window |
-			self openLayersOf: presenter.
-			ruler := self smoothRulerOf: presenter.
-			checked := 0.
-			ruler layout frames do: [ :frame |
-					| area |
-					area := ruler smoothing areaOf: frame.
-					area ifNotNil: [
-							area firstLine to: area lastLine do: [ :line |
-									| y x point |
-									y := ruler smoothing middleOfLine: line.
-									x := (ruler smoothing xOf: frame column - 1 atY: y)
-									     + (ruler smoothing xOf: frame column atY: y) / 2.
-									point := x @ y + ruler smoothedOffset.
-									self
-										assert: (ruler frameAtPoint: point) == frame
-										description:
-											'Not the frame of the entity ' , frame entity printString
-											, ' at the middle of the line ' , line printString.
-									self assert: (ruler smoothedFrameAtPoint: point) == frame.
-									checked := checked + 1 ] ] ].
-			self assert: checked >= 3 ]
-]
-
 { #category : 'tests - frame search' }
 MMCCoveragePresenterLayersTextTest >> testFrameAtPointIsNilOutsideOfTheColumnsAndBelowTheText [
 	| presenter ruler bounds |
@@ -1472,49 +1282,6 @@ MMCCoveragePresenterLayersTextTest >> testFrameAtPointIsNilOutsideOfTheColumnsAn
 			self assert: (ruler frameAtPoint: (bounds right - 1) @ (bounds top + 20)) isNil ]
 ]
 
-{ #category : 'tests - smooth' }
-MMCCoveragePresenterLayersTextTest >> testFrameAtPointIsNilOutsideThePolygonsInSmoothedMode [
-	"At the tapered corner of a polygon (where the rectangle of the former mode would answer the frame), and in the empty zone at the right of the stack (the column of methodB is absent at the level of spread2)."
-
-	| presenter ruler corner right |
-	presenter := self newPresenter.
-	presenter showFile: (self fileNamed: 'B.java' of: presenter).
-	self withOpenWindowOf: presenter do: [ :window |
-			self openLayersOf: presenter.
-			ruler := presenter layersPresenter flameRuler.
-			corner := self taperedCornerOfPolygonOf: 'methodB' in: presenter.
-			"Rectangles: the frame methodB is under the corner of its box."
-			self
-				assert: (ruler frameAtPoint: corner)
-				identicalTo: (self frameOfEntityNamed: 'methodB' in: presenter).
-			ruler := self smoothRulerOf: presenter.
-			self assert: (ruler frameAtPoint: corner) isNil.
-			right := (self polygonOf: 'spread2' in: presenter) bounds
-				         rightCenter + ruler smoothedOffset + (3 @ 0).
-			self assert: (ruler frameAtPoint: right) isNil.
-			self assert: (ruler tooltipAt: right) isNil.
-			"Above and under the whole stack."
-			self assert:
-				(ruler frameAtPoint: ruler smoothedOffset - (0 @ 2)) isNil ]
-]
-
-{ #category : 'tests - smooth' }
-MMCCoveragePresenterLayersTextTest >> testFrameAtPointIsTheFrameAtTheCentreOfItsPolygon [
-
-	| presenter ruler |
-	presenter := self newPresenter.
-	presenter showFile: (self fileNamed: 'B.java' of: presenter).
-	self withOpenWindowOf: presenter do: [ :window |
-			self openLayersOf: presenter.
-			ruler := self smoothRulerOf: presenter.
-			#( 'ClassB' 'methodB' 'spread1' 'spread2' ) do: [ :name |
-					self
-						assert:
-						(ruler frameAtPoint:
-							 (self centreOfPolygonOf: name in: presenter))
-						identicalTo: (self frameOfEntityNamed: name in: presenter) ] ]
-]
-
 { #category : 'tests - frame search' }
 MMCCoveragePresenterLayersTextTest >> testFrameAtPointIsTheOneOfAnExhaustiveSearchBeforeAndAfterScrolling [
 	"The binary search of frameAtPoint: answers what a pass over all the frames answers, for a grid of points, at the top of the text and scrolled."
@@ -1533,33 +1300,6 @@ MMCCoveragePresenterLayersTextTest >> testFrameAtPointIsTheOneOfAnExhaustiveSear
 				self waitUpTo: 500 until: [ false ].
 				hits := self assertFrameAtPointAgreesWithTheExhaustiveSearchIn: presenter.
 				self assert: hits > 0 ] ]
-]
-
-{ #category : 'tests - smooth' }
-MMCCoveragePresenterLayersTextTest >> testFrameAtPointOnALineBoundaryInSmoothedModeIsTheFrameOfThePolygon [
-	"On the exact y of the top and bottom edges of a polygon (a boundary between two lines), on the vertices of the edge, the frame of the polygon is answered (the boundary belongs to both adjacent lines)."
-
-	| presenter ruler |
-	presenter := self newPresenter.
-	presenter showFile: (self fileNamed: 'B.java' of: presenter).
-	self withOpenWindowOf: presenter do: [ :window |
-			self openLayersOf: presenter.
-			ruler := self smoothRulerOf: presenter.
-			#( 'methodB' 'spread1' 'spread2' ) do: [ :name |
-					| bounds frame |
-					bounds := (self polygonOf: name in: presenter) bounds.
-					frame := self frameOfEntityNamed: name in: presenter.
-					{
-						bounds top.
-						bounds bottom } do: [ :y |
-							| edge |
-							edge := (self polygonOf: name in: presenter) points select: [
-								        :each | each y = y ].
-							self assert: edge notEmpty.
-							edge do: [ :each |
-									self
-										assert: (ruler frameAtPoint: each + ruler smoothedOffset) == frame
-										description: name , ' at ' , each printString ] ] ] ]
 ]
 
 { #category : 'tests' }
@@ -1978,61 +1718,6 @@ MMCCoveragePresenterLayersTextTest >> testOverridingATypeColorWithTheLayersTabSh
 				self assert: row second closeTo: row third precision: 1 ] ]
 ]
 
-{ #category : 'tests - smooth' }
-MMCCoveragePresenterLayersTextTest >> testPolygonsStayAlignedOnTheLinesAfterScrolling [
-
-	| presenter ruler before |
-	self addManyLinesFile.
-	self addNestedRegionsOnManyLines.
-	presenter := self newPresenter.
-	presenter showFile: (self fileNamed: 'G.java' of: presenter).
-	self withOpenWindowOf: presenter do: [ :window |
-			self openLayersOf: presenter.
-			ruler := self smoothRulerOf: presenter.
-			before := self assertPolygonsAlignedOnTheParagraphLinesIn:
-				          presenter.
-			self assert: before > 5.
-			#( 20 60 120 250 5 ) do: [ :line |
-					presenter layersPresenter scrollToPosition:
-						(self lineStart: line).
-					self waitUpTo: 400 until: [ false ].
-					self assert: ruler smoothed.
-					self assertPolygonsAlignedOnTheParagraphLinesIn: presenter ].
-			"The polygon of a frame in view is under its lines on the screen."
-			presenter layersPresenter scrollToPosition: (self lineStart: 60).
-			self waitUpTo: 400 until: [ false ].
-			self
-				assert:
-				(ruler frameAtPoint:
-					 (self centreOfPolygonOf: 'secondM' in: presenter))
-				identicalTo: (self frameOfEntityNamed: 'secondM' in: presenter) ]
-]
-
-{ #category : 'tests - smooth' }
-MMCCoveragePresenterLayersTextTest >> testPolygonsStayAlignedOnTheLinesAfterWrapping [
-
-	| presenter ruler before |
-	self addSingleLongLineFile.
-	presenter := self newPresenter.
-	presenter showFile: (self fileNamed: 'F.java' of: presenter).
-	self withOpenWindowOf: presenter do: [ :window |
-			self openLayersOf: presenter.
-			ruler := self smoothRulerOf: presenter.
-			self assertPolygonsAlignedOnTheParagraphLinesIn: presenter.
-			presenter layersPresenter wrapLines: true.
-			self waitUpTo: 1000 until: [ false ].
-			self assert: (self paragraphLineCountOf: presenter) > 1.
-			before := self assertPolygonsAlignedOnTheParagraphLinesIn:
-				          presenter.
-			self assert: before equals: 2.
-			self assert:
-				(self polygonOf: 'wholeLine' in: presenter) bounds height
-				> (self polygonOf: 'startOfLine' in: presenter) bounds height.
-			presenter layersPresenter wrapLines: false.
-			self waitUpTo: 1000 until: [ false ].
-			self assertPolygonsAlignedOnTheParagraphLinesIn: presenter ]
-]
-
 { #category : 'tests' }
 MMCCoveragePresenterLayersTextTest >> testProportionIsKeptAfterResizingTheWindow [
 
@@ -2176,120 +1861,6 @@ MMCCoveragePresenterLayersTextTest >> testSettingTheFractionMovesTheRulerWidth [
 						closeTo: expected
 						precision: 2 ].
 			self assert: (self rulerShareOf: presenter) < 0.85 ]
-]
-
-{ #category : 'tests - smooth' }
-MMCCoveragePresenterLayersTextTest >> testSmoothCheckBoxExistsAndIsUncheckedByDefault [
-
-	| presenter layers |
-	presenter := self newPresenter.
-	presenter showFile: (self fileNamed: 'B.java' of: presenter).
-	self withOpenWindowOf: presenter do: [ :window |
-			self openLayersOf: presenter.
-			layers := presenter layersPresenter.
-			self assert: layers smoothCheckBox isNotNil.
-			self assert: layers smoothCheckBox label equals: 'Smooth'.
-			self deny: layers smoothCheckBox state.
-			self deny: layers smoothFlame.
-			self deny: layers flameRuler smoothed.
-			"The check box is a real widget of the window."
-			self assert: layers smoothCheckBox adapter widget isNotNil.
-			self assert: layers smoothCheckBox adapter widget isInWorld ]
-]
-
-{ #category : 'tests - smooth' }
-MMCCoveragePresenterLayersTextTest >> testSmoothStaysCheckedWhenTheFileChanges [
-
-	| presenter |
-	presenter := self newPresenter.
-	presenter showFile: (self fileNamed: 'B.java' of: presenter).
-	self withOpenWindowOf: presenter do: [ :window |
-			self openLayersOf: presenter.
-			presenter layersPresenter smoothFlame: true.
-			self waitUpTo: 500 until: [ false ].
-			presenter showFile: (self fileNamed: 'A.java' of: presenter).
-			self openLayersOf: presenter.
-			self assert: presenter layersPresenter smoothFlame.
-			self assert: presenter layersPresenter flameRuler smoothed.
-			presenter showFile: (self fileNamed: 'B.java' of: presenter).
-			self openLayersOf: presenter.
-			self assert: presenter layersPresenter smoothFlame.
-			self assert: presenter layersPresenter flameRuler smoothed.
-			self
-				waitUpTo: 3000
-				until: [ presenter layersPresenter flameRuler smoothing isNotNil ].
-			self assert:
-				presenter layersPresenter flameRuler smoothing areas isNotEmpty ]
-]
-
-{ #category : 'tests - smooth' }
-MMCCoveragePresenterLayersTextTest >> testSmoothStaysCheckedWhenTheTabChanges [
-
-	| presenter |
-	presenter := self newPresenter.
-	presenter showFile: (self fileNamed: 'B.java' of: presenter).
-	self withOpenWindowOf: presenter do: [ :window |
-			self openLayersOf: presenter.
-			presenter layersPresenter smoothFlame: true.
-			self waitUpTo: 500 until: [ false ].
-			2 timesRepeat: [
-					presenter selectFlatTab.
-					self waitUpTo: 300 until: [ false ].
-					self deny: presenter isLayersTabSelected.
-					self assert: presenter layersPresenter smoothFlame.
-					self openLayersOf: presenter.
-					self assert: presenter isLayersTabSelected.
-					self assert: presenter layersPresenter smoothFlame.
-					self assert: presenter layersPresenter flameRuler smoothed ] ]
-]
-
-{ #category : 'tests - smooth' }
-MMCCoveragePresenterLayersTextTest >> testSmoothStaysUncheckedWhenTheFileChanges [
-
-	| presenter |
-	presenter := self newPresenter.
-	presenter showFile: (self fileNamed: 'B.java' of: presenter).
-	self withOpenWindowOf: presenter do: [ :window |
-			self openLayersOf: presenter.
-			presenter showFile: (self fileNamed: 'A.java' of: presenter).
-			self openLayersOf: presenter.
-			self deny: presenter layersPresenter smoothFlame.
-			self deny: presenter layersPresenter flameRuler smoothed ]
-]
-
-{ #category : 'tests - smooth' }
-MMCCoveragePresenterLayersTextTest >> testSmoothingIsRebuiltAfterWrappingAndAfterChangingTheFractionAndKeptOtherwise [
-
-	| presenter ruler first second third fourth |
-	self addSingleLongLineFile.
-	presenter := self newPresenter.
-	presenter showFile: (self fileNamed: 'F.java' of: presenter).
-	self withOpenWindowOf: presenter do: [ :window |
-			self openLayersOf: presenter.
-			ruler := self smoothRulerOf: presenter.
-			first := ruler smoothing.
-			self assert: first isNotNil.
-			"Kept while nothing changes."
-			self assert: ruler smoothing identicalTo: first.
-			self waitUpTo: 300 until: [ false ].
-			self assert: ruler smoothing identicalTo: first.
-			"Wrapping gives other lines."
-			presenter layersPresenter wrapLines: true.
-			self waitUpTo: 1000 until: [ false ].
-			second := ruler smoothing.
-			self deny: second == first.
-			self assert: ruler smoothing identicalTo: second.
-			"Another fraction gives other columns (the narrowest, then a wide one: the width of a column is bounded)."
-			presenter layersPresenter flameFraction: 0.05.
-			self waitUpTo: 500 until: [ false ].
-			third := ruler smoothing.
-			self deny: third == second.
-			presenter layersPresenter flameFraction: 0.4.
-			self waitUpTo: 500 until: [ false ].
-			fourth := ruler smoothing.
-			self deny: fourth == third.
-			self deny: fourth columnWidth = third columnWidth.
-			self assertPolygonsAlignedOnTheParagraphLinesIn: presenter ]
 ]
 
 { #category : 'tests' }
@@ -2508,53 +2079,6 @@ MMCCoveragePresenterLayersTextTest >> testThereIsNoMoreFlameWidthSlider [
 	self assert: (presenter layersPresenter respondsTo: #flameFraction:)
 ]
 
-{ #category : 'tests - smooth' }
-MMCCoveragePresenterLayersTextTest >> testTogglingSmoothRaisesNoErrorAndNoDrawError [
-	"Several switches in both directions, each time with a real redraw of the world and of the ruler on a canvas: no error, the ruler never marked as in error by Morphic, no window (debugger) opened (checked by withOpenWindowOf:do:)."
-
-	| presenter ruler canvas |
-	presenter := self newPresenter.
-	presenter showFile: (self fileNamed: 'B.java' of: presenter).
-	self withOpenWindowOf: presenter do: [ :window |
-			self openLayersOf: presenter.
-			ruler := presenter layersPresenter flameRuler.
-			canvas := (Form extent: World extent) getCanvas.
-			#( true false true true false true ) do: [ :state |
-					self
-						shouldnt: [
-								presenter layersPresenter smoothFlame: state.
-								self waitUpTo: 300 until: [ false ].
-								ruler fullDrawOn: canvas ]
-						raise: Error.
-					self assert: ruler smoothed equals: state.
-					self deny: (ruler hasProperty: #errorOnDraw).
-					self deny:
-						(presenter layersPresenter sourceWidget hasProperty:
-							 #errorOnDraw) ] ]
-]
-
-{ #category : 'tests - smooth' }
-MMCCoveragePresenterLayersTextTest >> testTogglingSmoothSeveralTimesGivesBackTheRectanglesHitTestAndNeverMarksADrawError [
-	"Smooth on, off, on, off, with a real redraw of the ruler (fullDrawOn:) at each step: no error on draw, and each time it is unchecked, the frame under every point of a grid is the one of the rectangles mode, as before the first check."
-
-	| presenter ruler canvas before |
-	presenter := self newPresenter.
-	presenter showFile: (self fileNamed: 'B.java' of: presenter).
-	self withOpenWindowOf: presenter do: [ :window |
-			self openLayersOf: presenter.
-			ruler := presenter layersPresenter flameRuler.
-			canvas := (Form extent: World extent) getCanvas.
-			before := self frameSamplesOf: ruler.
-			#( true false true false ) do: [ :state |
-					presenter layersPresenter smoothFlame: state.
-					self waitUpTo: 300 until: [ false ].
-					self shouldnt: [ ruler fullDrawOn: canvas ] raise: Error.
-					self assert: ruler smoothed equals: state.
-					self deny: (ruler hasProperty: #errorOnDraw).
-					state ifFalse: [
-						self assert: (self frameSamplesOf: ruler) equals: before ] ] ]
-]
-
 { #category : 'tests' }
 MMCCoveragePresenterLayersTextTest >> testTooltipDepthIsOneBasedLikeTheHtmlExport [
 	"The tooltip of a frame of the outermost column says 'Depth 1', the one of the 2nd column 'Depth 2' (as the HTML export)."
@@ -2575,31 +2099,6 @@ MMCCoveragePresenterLayersTextTest >> testTooltipDepthIsOneBasedLikeTheHtmlExpor
 			self assert:
 				((ruler tooltipAt: (ruler boundsOf: inner) center)
 					 includesSubstring: 'Depth 2,') ]
-]
-
-{ #category : 'tests - smooth' }
-MMCCoveragePresenterLayersTextTest >> testTooltipIsInThePolygonAndNotOutsideAndTheBalloonFollows [
-
-	| presenter ruler inside outside |
-	presenter := self newPresenter.
-	presenter showFile: (self fileNamed: 'B.java' of: presenter).
-	self withOpenWindowOf: presenter do: [ :window |
-			self openLayersOf: presenter.
-			self bringToFrontWindowOf: presenter.
-			ruler := self smoothRulerOf: presenter.
-			inside := self centreOfPolygonOf: 'methodB' in: presenter.
-			outside := self taperedCornerOfPolygonOf: 'methodB' in: presenter.
-			self assert: (ruler tooltipAt: inside) isNotNil.
-			self assert:
-				((ruler tooltipAt: inside) includesSubstring: 'methodB').
-			self assert: (ruler tooltipAt: outside) isNil.
-			self moveMouseTo: ruler bounds left - 20 @ inside y buttons: 0.
-			self waitUpTo: 200 until: [ false ].
-			self moveMouseTo: inside buttons: 0.
-			self assert: ruler wantsBalloon.
-			self moveMouseTo: outside buttons: 0.
-			self deny: ruler wantsBalloon.
-			self moveMouseTo: ruler bounds left - 20 @ inside y buttons: 0 ]
 ]
 
 { #category : 'tests' }
@@ -2652,27 +2151,6 @@ MMCCoveragePresenterLayersTextTest >> testTooltipOfAFrameOfOneLine [
 					 , ((self lineStart: 36) - 1) printString , ', 17 characters').
 			self assert: (tooltip includesSubstring: 'Depth ').
 			self assert: (tooltip includesSubstring: 'leaf: yes') ]
-]
-
-{ #category : 'tests - smooth' }
-MMCCoveragePresenterLayersTextTest >> testUncheckingSmoothGivesBackTheRectanglesHitTest [
-	"The frames under a grid of points are the same before checking Smooth and after unchecking it, and they differ while it is checked (tapered corners)."
-
-	| presenter ruler before smoothedSamples after |
-	presenter := self newPresenter.
-	presenter showFile: (self fileNamed: 'B.java' of: presenter).
-	self withOpenWindowOf: presenter do: [ :window |
-			self openLayersOf: presenter.
-			ruler := presenter layersPresenter flameRuler.
-			before := self frameSamplesOf: ruler.
-			self assert: (before count: [ :each | each isNotNil ]) > 20.
-			self smoothRulerOf: presenter.
-			smoothedSamples := self frameSamplesOf: ruler.
-			self deny: smoothedSamples = before.
-			presenter layersPresenter smoothFlame: false.
-			self waitUpTo: 500 until: [ false ].
-			after := self frameSamplesOf: ruler.
-			self assert: after equals: before ]
 ]
 
 { #category : 'tests - wrap and scroll bar' }
