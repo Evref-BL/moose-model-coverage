@@ -29,15 +29,16 @@ BaselineOfMooseModelCoverage >> defineDependencies: spec [
 
 { #category : 'baselines' }
 BaselineOfMooseModelCoverage >> defineGroups: spec [
-	"default : le code (V1, V2 et Compare) ; Tests : les tests correspondants ; all : tout."
+	"default : le code (V1, V2, Compare et Compare-UI) ; Tests : les tests correspondants ; all : tout."
 
 	spec
 		group: 'default'
 		with: #( 'MooseModelCoverage' 'MooseModelCoverage-V2'
-			   'MooseModelCoverage-Compare' );
+			   'MooseModelCoverage-Compare' 'MooseModelCoverage-Compare-UI' );
 		group: 'Tests'
 		with: #( 'MooseModelCoverage-Tests' 'MooseModelCoverage-V2-Tests'
-			   'MooseModelCoverage-Compare-Tests' );
+			   'MooseModelCoverage-Compare-Tests'
+			   'MooseModelCoverage-Compare-UI-Tests' );
 		group: 'all' with: #( 'default' 'Tests' )
 ]
 
@@ -53,16 +54,20 @@ BaselineOfMooseModelCoverage >> definePackage: aPackageName on: spec [
 
 { #category : 'baselines' }
 BaselineOfMooseModelCoverage >> definePackages: spec [
-	"mentionne l'ensemble des packages requis (V1, V2 et Compare du code, avec leurs tests).
+	"mentionne l'ensemble des packages requis (V1, V2, Compare et Compare-UI du code, avec leurs tests).
 	MooseModelCoverage et MooseModelCoverage-V2 ne requierent 'Moose' que si Moose n'est pas deja charge (voir defineDependencies:).
 	Les packages de tests dependent du package teste, pas de Moose directement.
-	MooseModelCoverage-Compare (comparaison de deux modeles) reutilise les classes publiques de V2 : il en depend (et recupere Moose par transitivite)."
+	MooseModelCoverage-Compare (comparaison de deux modeles) reutilise les classes publiques de V2 : il en depend (et recupere Moose par transitivite).
+	MooseModelCoverage-Compare-UI (presentation pure de la comparaison, sans Spec) depend de Compare."
 
 	self definePackage: 'MooseModelCoverage' on: spec.
 	self definePackage: 'MooseModelCoverage-V2' on: spec.
 	spec
 		package: 'MooseModelCoverage-Compare'
 		with: [ spec requires: #( 'MooseModelCoverage-V2' ) ].
+	spec
+		package: 'MooseModelCoverage-Compare-UI'
+		with: [ spec requires: #( 'MooseModelCoverage-Compare' ) ].
 	spec
 		package: 'MooseModelCoverage-Tests'
 		with: [ spec requires: #( 'MooseModelCoverage' ) ].
@@ -71,7 +76,10 @@ BaselineOfMooseModelCoverage >> definePackages: spec [
 		with: [ spec requires: #( 'MooseModelCoverage-V2' ) ].
 	spec package: 'MooseModelCoverage-Compare-Tests' with: [
 			spec requires:
-				#( 'MooseModelCoverage-Compare' 'MooseModelCoverage-V2-Tests' ) ]
+				#( 'MooseModelCoverage-Compare' 'MooseModelCoverage-V2-Tests' ) ].
+	spec package: 'MooseModelCoverage-Compare-UI-Tests' with: [
+			spec requires:
+				#( 'MooseModelCoverage-Compare-UI' 'MooseModelCoverage-Compare-Tests' ) ]
 ]
 
 { #category : 'testing' }
