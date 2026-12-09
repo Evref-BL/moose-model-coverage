@@ -18,11 +18,12 @@ MMCComparisonPresenterTestCase >> incomparablePresenter [
 	^ MMCComparisonPresenter forComparison: self incomparableComparison
 ]
 
-{ #category : 'fixtures' }
+{ #category : 'helpers' }
 MMCComparisonPresenterTestCase >> rowNamesOf: aPresenter [
+	"The relative names of the files listed by the tree, flat, in tree order (folders are not listed)."
 
-	^ aPresenter filesPresenter items collect: [ :each |
-		  each relativeName ]
+	^ (aPresenter fileRoots flatCollect: [ :each | each files ])
+		  collect: [ :each | each relativeName ]
 ]
 
 { #category : 'fixtures' }
@@ -42,6 +43,20 @@ MMCComparisonPresenterTestCase >> tearDown [
 				do: [ :e | e return ] ].
 	openedWindow := nil.
 	super tearDown
+]
+
+{ #category : 'helpers' }
+MMCComparisonPresenterTestCase >> topNamesOf: aPresenter [
+	"The names of the top level nodes of the tree, in order."
+
+	^ aPresenter fileRoots collect: [ :each | each name ]
+]
+
+{ #category : 'helpers' }
+MMCComparisonPresenterTestCase >> treePresenter [
+	"Not opened presenter on the tree fixture (a/F1.java, a/b/F2.java, G.java, gone.txt), every file computed."
+
+	^ MMCComparisonPresenter forComparison: self computedTreeComparison
 ]
 
 { #category : 'fixtures' }

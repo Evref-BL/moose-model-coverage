@@ -35,7 +35,7 @@ MMCComparisonPresenterStructureTest >> testEveryWidgetAccessorAnswersItsWidget [
 	self
 		assert: presenter namePresenter class
 		equals: SpTextInputFieldPresenter.
-	self assert: presenter filesPresenter class equals: SpTablePresenter.
+	self assert: presenter filesPresenter class equals: SpTreeTablePresenter.
 	self assert: presenter previousButton class equals: SpButtonPresenter.
 	self assert: presenter nextButton class equals: SpButtonPresenter.
 	self
@@ -74,7 +74,7 @@ MMCComparisonPresenterStructureTest >> testExcludedFileIsListedUnderTheExcludedM
 
 { #category : 'tests' }
 MMCComparisonPresenterStructureTest >> testFilesAreRankedByDecreasingDivergence [
-	"f1 divergence 14, f2 5, f3 0."
+	"f1 divergence 14, f2 5, f3 0: the three files are at the root, listed in that order."
 
 	self
 		assert: (self rowNamesOf: self typedPresenter) asArray
@@ -133,7 +133,8 @@ MMCComparisonPresenterStructureTest >> testIncomparableComparisonIgnoresActionsW
 		refreshRows;
 		refreshHighlights.
 	presenter fileSelectionChangedTo: nil.
-	self assert: presenter filesPresenter items isEmpty.
+	self assert: presenter fileRoots isEmpty.
+	self assert: presenter filesPresenter roots isEmpty.
 	self assert: presenter positionPresenter label equals: 'no zone'
 ]
 
@@ -145,7 +146,8 @@ MMCComparisonPresenterStructureTest >> testIncomparableComparisonShowsTheBannerO
 	self deny: presenter comparison isComparable.
 	self assert:
 		(presenter bannerLines first beginsWith: 'Comparison impossible: ').
-	self assert: presenter filesPresenter items isEmpty.
+	self assert: presenter fileRoots isEmpty.
+	self assert: presenter filesPresenter roots isEmpty.
 	self assert: presenter typesPresenter items isEmpty.
 	self assert: presenter layersPresenter items isEmpty.
 	self assert: presenter zonesPresenter items isEmpty.
@@ -217,6 +219,25 @@ MMCComparisonPresenterStructureTest >> testNotebookHasFourPagesZonesTypesLayersW
 			(self typedPresenter notebookPresenter pages collect: [ :each |
 				 each title ]) asArray
 		equals: #( 'Zones' 'Types' 'Layers' 'Warnings' )
+]
+
+{ #category : 'tests' }
+MMCComparisonPresenterStructureTest >> testRankingIsAppliedInsideEachFolderOfTheTree [
+	"Divergence: a/F1.java 5, G.java 3, a/b/F2.java 0, gone.txt excluded. Top level: folder a, then the files G (3) and gone.txt (excluded, last). Inside a: folder b, then F1. The flat order of the files is the tree order."
+
+	| presenter |
+	presenter := self treePresenter.
+	self
+		assert: (self topNamesOf: presenter) asArray
+		equals: #( 'a' 'G.java' 'gone.txt' ).
+	self
+		assert:
+			((presenter folderNodeNamed: 'a') children collect: [ :each |
+				 each name ]) asArray
+		equals: #( 'b' 'F1.java' ).
+	self
+		assert: (self rowNamesOf: presenter) asArray
+		equals: #( 'a/b/F2.java' 'a/F1.java' 'G.java' 'gone.txt' )
 ]
 
 { #category : 'tests' }

@@ -37,7 +37,9 @@ Class {
 		'significantNeitherSet',
 		'divergenceZones',
 		'typeComparisonsByName',
-		'layerComparison'
+		'layerComparison',
+		'typeMismatchSet',
+		'significantTypeMismatchSet'
 	],
 	#category : 'MooseModelCoverage-Compare',
 	#package : 'MooseModelCoverage-Compare'
@@ -195,6 +197,36 @@ MMCFileComparison >> divergenceZones [
 
 	^ (divergenceZones ifNil: [
 		   divergenceZones := self computeDivergenceZones ]) copy
+]
+
+{ #category : 'type mismatch' }
+MMCFileComparison >> ensureTypeMismatchSets [
+	"Compute and cache the type mismatch sets (coverages are immutable)."
+
+	| common intervalsA intervalsB whole |
+	typeMismatchSet ifNotNil: [ ^ self ].
+	typeMismatchSet := MMCIntervalSet new.
+	significantTypeMismatchSet := MMCIntervalSet new.
+	self isComparable ifFalse: [ ^ self ].
+	common := MMCIntervalSet new.
+	whole := 1 to: size.
+	intervalsA := self regionIntervalsByTypeIn: coverageA.
+	intervalsB := self regionIntervalsByTypeIn: coverageB.
+	intervalsA keysAndValuesDo: [ :name :each |
+			intervalsB at: name ifPresent: [ :other |
+					common := common union:
+						          (((MMCIntervalSet withAll: each) clampedTo: whole)
+							           intersection:
+							           ((MMCIntervalSet withAll: other) clampedTo: whole)) ] ].
+	typeMismatchSet := bothSet difference: common.
+	significantTypeMismatchSet := significantBothSet difference: common
+]
+
+{ #category : 'type mismatch' }
+MMCFileComparison >> hasTypeMismatch [
+	"True when at least one significant character is covered by both models with no common type."
+
+	^ self significantTypeMismatchSize > 0
 ]
 
 { #category : 'testing' }
@@ -523,6 +555,20 @@ MMCFileComparison >> significantSize [
 	^ significantSize
 ]
 
+{ #category : 'type mismatch' }
+MMCFileComparison >> significantTypeMismatchSet [
+	"Answer (a copy of) the typeMismatchSet restricted to the significant characters (see significantBothSet)."
+
+	self ensureTypeMismatchSets.
+	^ significantTypeMismatchSet copy
+]
+
+{ #category : 'type mismatch' }
+MMCFileComparison >> significantTypeMismatchSize [
+
+	^ self significantTypeMismatchSet size
+]
+
 { #category : 'accessing' }
 MMCFileComparison >> size [
 	"Number of characters of the file (raw unit); 0 when not comparable."
@@ -558,6 +604,36 @@ MMCFileComparison >> typeComparisonsByName [
 
 	^ typeComparisonsByName ifNil: [
 		  typeComparisonsByName := self computeTypeComparisons ]
+]
+
+{ #category : 'type mismatch' }
+MMCFileComparison >> typeMismatchIntervals [
+	"Answer the maximal intervals (Array of Intervals) of the typeMismatchSet, in ascending order."
+
+	^ self typeMismatchSet intervals asArray
+]
+
+{ #category : 'type mismatch' }
+MMCFileComparison >> typeMismatchRatio [
+	"Significant unit: significantTypeMismatchSize over significantBothSize (0..1), nil when there is no significant 'both' character (as the other ratios)."
+
+	^ self
+		  ratioOf: self significantTypeMismatchSize
+		  over: self significantBothSize
+]
+
+{ #category : 'type mismatch' }
+MMCFileComparison >> typeMismatchSet [
+	"Answer (a copy of) the characters covered by BOTH models (see bothSet) but for which no single entity type covers them on both sides: bothSet minus the union over every type T of (A_T intersection B_T), where A_T / B_T are the characters covered by regions of type T in A / B. Nesting is not a mismatch: a character covered in A by Class>Method and in B only by Class lies in A_Class intersection B_Class, so it is excluded. Empty when the state is not #comparable. Computed on the first request then cached."
+
+	self ensureTypeMismatchSets.
+	^ typeMismatchSet copy
+]
+
+{ #category : 'type mismatch' }
+MMCFileComparison >> typeMismatchSize [
+
+	^ self typeMismatchSet size
 ]
 
 { #category : 'entity types' }

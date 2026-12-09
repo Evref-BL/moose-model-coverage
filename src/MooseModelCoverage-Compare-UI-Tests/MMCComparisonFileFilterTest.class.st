@@ -207,6 +207,51 @@ MMCComparisonFileFilterTest >> testSortByDelta [
 ]
 
 { #category : 'tests' }
+MMCComparisonFileFilterTest >> testSortByDepthAAppliesAfterTheModeFilter [
+
+	| filter |
+	filter := MMCComparisonFileFilter new
+		          mode: #divergent;
+		          sortBy: #depthA ascending: true;
+		          yourself.
+	self assert: (self rowNamesOf: filter) equals: #( 'f2.txt' 'f1.txt' )
+]
+
+{ #category : 'tests' }
+MMCComparisonFileFilterTest >> testSortByDepthAPutsNilLastWhateverTheDirection [
+	"Depth A: f1 3, f2 1, f3 2, gone.txt nil."
+
+	| filter |
+	filter := MMCComparisonFileFilter new
+		          sortBy: #depthA ascending: true;
+		          yourself.
+	self
+		assert: (self rowNamesOf: filter)
+		equals: #( 'f2.txt' 'f3.txt' 'f1.txt' 'gone.txt' ).
+	filter sortBy: #depthA ascending: false.
+	self
+		assert: (self rowNamesOf: filter)
+		equals: #( 'f1.txt' 'f3.txt' 'f2.txt' 'gone.txt' )
+]
+
+{ #category : 'tests' }
+MMCComparisonFileFilterTest >> testSortByDepthBIsStableOnTiesAndPutsNilLast [
+	"Depth B is 1 for the three readable files (ties kept in ranking order), nil for gone.txt."
+
+	| filter |
+	filter := MMCComparisonFileFilter new
+		          sortBy: #depthB ascending: true;
+		          yourself.
+	self
+		assert: (self rowNamesOf: filter)
+		equals: #( 'f1.txt' 'f2.txt' 'f3.txt' 'gone.txt' ).
+	filter sortBy: #depthB ascending: false.
+	self
+		assert: (self rowNamesOf: filter)
+		equals: #( 'f1.txt' 'f2.txt' 'f3.txt' 'gone.txt' )
+]
+
+{ #category : 'tests' }
 MMCComparisonFileFilterTest >> testSortByDivergence [
 	"f3 0, f2 0.5, f1 0.56."
 

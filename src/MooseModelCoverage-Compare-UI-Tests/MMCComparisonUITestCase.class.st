@@ -17,6 +17,67 @@ MMCComparisonUITestCase >> addGoneFile [
 ]
 
 { #category : 'fixtures' }
+MMCComparisonUITestCase >> addTreeFiles [
+	"Four files in sub folders (every file computed by computedTreeComparison). a/F1.java: abcdefghij, A Method 1-6, B Method 1-3 + Attribute 8-9 (divergence 5, depth A 1, B 1). a/b/F2.java: abcd, A Class 1-4 + Interface 1-4, B Class 1-4 (divergence 0, depth A 2, B 1). G.java: abcdefghij, A Method 1-6, B Method 1-3 (divergence 3, depth A 1, B 1). gone.txt is on no disk (unreadable, depths nil). Ranking: F1, G, F2, gone.txt."
+
+	self
+		addTypedFile: 'a/F1.java'
+		text: 'abcdefghij'
+		regionsA: { {
+				FamixJavaMethod.
+				1.
+				6 } }
+		regionsB: {
+				{
+					FamixJavaMethod.
+					1.
+					3 }.
+				{
+					FamixJavaAttribute.
+					8.
+					9 } }.
+	self
+		addTypedFile: 'a/b/F2.java'
+		text: 'abcd'
+		regionsA: {
+				{
+					FamixJavaClass.
+					1.
+					4 }.
+				{
+					FamixJavaInterface.
+					1.
+					4 } }
+		regionsB: { {
+				FamixJavaClass.
+				1.
+				4 } }.
+	self
+		addTypedFile: 'G.java'
+		text: 'abcdefghij'
+		regionsA: { {
+				FamixJavaMethod.
+				1.
+				6 } }
+		regionsB: { {
+				FamixJavaMethod.
+				1.
+				3 } }.
+	self addGoneFile
+]
+
+{ #category : 'fixtures' }
+MMCComparisonUITestCase >> computedTreeComparison [
+	"The comparison of addTreeFiles, every file computed."
+
+	| comparison |
+	self addTreeFiles.
+	comparison := self comparison.
+	comparison computeAll.
+	^ comparison
+]
+
+{ #category : 'fixtures' }
 MMCComparisonUITestCase >> computedTypedComparison [
 	"The comparison of addTypedFiles, every file computed (f1 divergence 14, f2 5, f3 0)."
 

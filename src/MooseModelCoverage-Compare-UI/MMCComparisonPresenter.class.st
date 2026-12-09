@@ -27,7 +27,11 @@ Class {
 		'layersPresenter',
 		'warningsPresenter',
 		'legendDecorators',
-		'bannerDecorators'
+		'bannerDecorators',
+		'fileRoots',
+		'sortColumn',
+		'sortAscending',
+		'fileColumnKeys'
 	],
 	#category : 'MooseModelCoverage-Compare-UI',
 	#package : 'MooseModelCoverage-Compare-UI'
@@ -149,14 +153,25 @@ MMCComparisonPresenter >> buildDecorators [
 
 { #category : 'initialization' }
 MMCComparisonPresenter >> buildFilesTable [
-	"The ranked files: six columns, sortable by header click."
+	"The ranked files as a tree (folders > files): seven columns for the files, then the Max Depth of the layers in A and in B (aggregated on the folders), sortable by header click."
 
-	filesPresenter := self newTable.
+	fileRoots := #(  ).
+	sortColumn := nil.
+	sortAscending := true.
+	fileColumnKeys := IdentityDictionary new.
+	filesPresenter := self instantiate: SpTreeTablePresenter.
 	#( #file 'File' #ratioA 'Ratio A' #ratioB 'Ratio B' #delta 'Delta'
-	   #jaccard 'Jaccard' #divergence 'Divergence' #state 'State' )
-		pairsDo: [ :key :title |
-			filesPresenter addColumn: (self columnFor: key titled: title) ].
-	filesPresenter beResizable
+	   #jaccard 'Jaccard' #divergence 'Divergence' #state 'State' #depthA
+	   'Depth A' #depthB 'Depth B' ) pairsDo: [ :key :title |
+			| column |
+			column := self columnFor: key titled: title.
+			fileColumnKeys at: column put: key.
+			filesPresenter addColumn: column ].
+	filesPresenter
+		children: [ :node | node children ];
+		beResizable;
+		whenBuiltDo: [ :announcement |
+			self installSortingStrategiesOn: announcement widget ]
 ]
 
 { #category : 'initialization' }
@@ -275,12 +290,12 @@ MMCComparisonPresenter >> clearDecorators [
 
 { #category : 'initialization' }
 MMCComparisonPresenter >> columnFor: aKey titled: aTitle [
-	"A string column showing the text of the row for aKey, sorted with the sort key of the row (rows without value last)."
+	"A string column showing the text of the node for aKey, sorted with the sort key of the node (nodes without value last). The table only sorts the roots; the whole tree is sorted by sortFilesBy:ascending:."
 
 	^ SpStringTableColumn new
 		  title: aTitle;
-		  evaluated: [ :row | row textFor: aKey ];
-		  sortFunction: [ :a :b | self row: a sortsBefore: b on: aKey ];
+		  evaluated: [ :node | node textFor: aKey ];
+		  compareFunction: [ :a :b | self row: a sortsBefore: b on: aKey ];
 		  yourself
 ]
 
@@ -363,14 +378,32 @@ MMCComparisonPresenter >> enableAccordingToVerdict [
 	self refreshNavigation
 ]
 
+{ #category : 'accessing' }
+MMCComparisonPresenter >> fileNodeNamed: aRelativeName [
+	"The node of the file named aRelativeName, nil when it is not listed."
+
+	fileRoots do: [ :each |
+		(each fileNodeNamed: aRelativeName) ifNotNil: [ :node | ^ node ] ].
+	^ nil
+]
+
+{ #category : 'accessing' }
+MMCComparisonPresenter >> fileRoots [
+	"The top level nodes (MMCComparisonFileNode) of the files tree."
+
+	^ fileRoots
+]
+
 { #category : 'actions' }
-MMCComparisonPresenter >> fileSelectionChangedTo: aFileRowOrNil [
-	"The user selected a file (or none) in the table."
+MMCComparisonPresenter >> fileSelectionChangedTo: aFileNodeOrNil [
+	"The user selected a node of the tree (or none). A folder does not change the displayed file."
 
 	isRefreshing ifTrue: [ ^ self ].
-	aFileRowOrNil
-		ifNil: [ state select: nil ]
-		ifNotNil: [ state selectFileNamed: aFileRowOrNil relativeName ].
+	aFileNodeOrNil ifNil: [
+			state select: nil.
+			^ self refreshFile ].
+	aFileNodeOrNil isFolder ifTrue: [ ^ self ].
+	state selectFileNamed: aFileNodeOrNil relativeName.
 	self refreshFile
 ]
 
@@ -404,6 +437,18 @@ MMCComparisonPresenter >> filesColumnLayout [
 MMCComparisonPresenter >> filesPresenter [
 
 	^ filesPresenter
+]
+
+{ #category : 'actions' }
+MMCComparisonPresenter >> filesSortedBy: aColumnSymbol direction: aDirectionSymbol [
+	"A header of the tree was clicked: aDirectionSymbol is #ascending, #descending or #unsorted (default order)."
+
+	aDirectionSymbol = #unsorted
+		ifTrue: [ self resetFilesSort ]
+		ifFalse: [
+				self
+					sortFilesBy: aColumnSymbol
+					ascending: aDirectionSymbol = #ascending ]
 ]
 
 { #category : 'updating' }
@@ -450,6 +495,16 @@ MMCComparisonPresenter >> filterChanged [
 	state filter mode: (modePresenter selectedItem ifNil: [ #all ]).
 	state filter nameFragment: namePresenter text asString trimmed.
 	self refreshRows
+]
+
+{ #category : 'accessing' }
+MMCComparisonPresenter >> folderNodeNamed: aPath [
+	"The folder node at aPath (a/b), nil when none."
+
+	fileRoots do: [ :each |
+			(each nodeNamed: aPath) ifNotNil: [ :node |
+				node isFolder ifTrue: [ ^ node ] ] ].
+	^ nil
 ]
 
 { #category : 'actions' }
@@ -500,7 +555,23 @@ MMCComparisonPresenter >> initializePresenters [
 MMCComparisonPresenter >> initializeWindow: aWindowPresenter [
 
 	super initializeWindow: aWindowPresenter.
-	aWindowPresenter initialExtent: self initialExtent
+	aWindowPresenter initialExtent: self initialExtent.
+	"The Morphic adapter expands the whole tree when the widget is built, and FastTable keeps the selection by row index: select the first ranked file again once built."
+	aWindowPresenter whenOpenedDo: [ self selectFirstFile ]
+]
+
+{ #category : 'initialization' }
+MMCComparisonPresenter >> installSortingStrategiesOn: aTableMorph [
+	"The table only sorts the roots of a tree: a header click is turned into a sort of the whole tree (filesSortedBy:direction:)."
+
+	aTableMorph columns do: [ :each |
+			fileColumnKeys at: each model ifPresent: [ :key |
+					each sortingStrategy: ((MMCComparisonColumnSortingStrategy
+							  column: each
+							  sortFunction: each sortFunction)
+							 onSort: [ :direction |
+								 self filesSortedBy: key direction: direction ];
+							 yourself) ] ]
 ]
 
 { #category : 'accessing' }
@@ -602,19 +673,22 @@ MMCComparisonPresenter >> refreshNavigation [
 
 { #category : 'updating' }
 MMCComparisonPresenter >> refreshRows [
-	"Refresh the ranked files from the filter, keeping the selected file when it is still listed, then refresh the file view."
+	"Rebuild the tree of the ranked files from the filter (the sort chosen on the columns is kept), all folders expanded, keeping the selected file when it is still listed, then refresh the file view."
 
-	| previous rows |
+	| previous |
 	previous := state selectedFile ifNotNil: [ :file | file relativeName ].
-	rows := state rows.
+	fileRoots := MMCComparisonFileNode
+		             rootsFrom: state rows
+		             sortedBy: sortColumn
+		             ascending: sortAscending.
 	isRefreshing := true.
 	[
-		filesPresenter items: rows.
+		filesPresenter roots: fileRoots.
+		filesPresenter expandAll.
 		previous ifNil: [ filesPresenter unselectAll ] ifNotNil: [
-				rows
-					detect: [ :each | each relativeName = previous ]
-					ifFound: [ :each | filesPresenter selectItem: each ]
-					ifNone: [
+				(self fileNodeNamed: previous)
+					ifNotNil: [ :node | filesPresenter selectItem: node ]
+					ifNil: [
 							state select: nil.
 							filesPresenter unselectAll ] ] ] ensure: [
 		isRefreshing := false ].
@@ -631,6 +705,15 @@ MMCComparisonPresenter >> refreshZones [
 ]
 
 { #category : 'actions' }
+MMCComparisonPresenter >> resetFilesSort [
+	"Back to the default order: folders first by name, then the files in their ranking order."
+
+	sortColumn := nil.
+	sortAscending := true.
+	self refreshRows
+]
+
+{ #category : 'actions' }
 MMCComparisonPresenter >> row: aRow sortsBefore: anotherRow on: aKey [
 	"Compare two rows on the sort key aKey; rows without value are last."
 
@@ -644,14 +727,42 @@ MMCComparisonPresenter >> row: aRow sortsBefore: anotherRow on: aKey [
 
 { #category : 'updating' }
 MMCComparisonPresenter >> selectFirstFile [
-	"Select the first listed file (nothing when there is none)."
+	"Select the first ranked file (nothing when there is none)."
 
 	state rows ifEmpty: [ ^ self ].
 	isRefreshing := true.
 	[
-		state select: state rows first.
-		filesPresenter selectIndex: 1 ] ensure: [ isRefreshing := false ].
+		| first |
+		first := state rows first.
+		state select: first.
+		(self fileNodeNamed: first relativeName) ifNotNil: [ :node |
+			filesPresenter selectItem: node ] ] ensure: [
+		isRefreshing := false ].
 	self refreshFile
+]
+
+{ #category : 'accessing' }
+MMCComparisonPresenter >> selectNode: aFileNode [
+	"Select aFileNode in the tree as the user would (a file shows its coverage; a folder changes nothing else)."
+
+	filesPresenter selectItem: aFileNode
+]
+
+{ #category : 'accessing' }
+MMCComparisonPresenter >> selectedFileNode [
+	"The selected node when it is a file, nil otherwise."
+
+	^ self selectedNode ifNotNil: [ :node |
+			  node isFile
+				  ifTrue: [ node ]
+				  ifFalse: [ nil ] ]
+]
+
+{ #category : 'accessing' }
+MMCComparisonPresenter >> selectedNode [
+	"The selected node of the tree (file or folder), nil when none."
+
+	^ filesPresenter selectedItem
 ]
 
 { #category : 'theme' }
@@ -674,6 +785,15 @@ MMCComparisonPresenter >> setModelBeforeInitialization: aCoverageComparison [
 	theme := #dark.
 	themeIsForced := false.
 	isRefreshing := false
+]
+
+{ #category : 'actions' }
+MMCComparisonPresenter >> sortFilesBy: aColumnSymbol ascending: aBoolean [
+	"Sort the tree of the files on aColumnSymbol (#file #ratioA ... #depthA #depthB), inside each folder. Nil keys are last in both directions."
+
+	sortColumn := aColumnSymbol.
+	sortAscending := aBoolean.
+	self refreshRows
 ]
 
 { #category : 'accessing' }

@@ -73,6 +73,34 @@ MMCComparisonFileRow >> deltaText [
 	^ self class pointsTextOf: self delta
 ]
 
+{ #category : 'depth' }
+MMCComparisonFileRow >> depthA [
+	"Max Depth of the layers of the file in A, nil when not available (excluded or unreadable file, no layer comparison)."
+
+	^ self layerDepthOf: [ :layers | layers maxDepthA ]
+]
+
+{ #category : 'depth' }
+MMCComparisonFileRow >> depthAText [
+	"Depth in A as text, '-' when not available."
+
+	^ self depthA ifNil: [ '-' ] ifNotNil: [ :depth | depth printString ]
+]
+
+{ #category : 'depth' }
+MMCComparisonFileRow >> depthB [
+	"Max Depth of the layers of the file in B, nil when not available."
+
+	^ self layerDepthOf: [ :layers | layers maxDepthB ]
+]
+
+{ #category : 'depth' }
+MMCComparisonFileRow >> depthBText [
+	"Depth in B as text, '-' when not available."
+
+	^ self depthB ifNil: [ '-' ] ifNotNil: [ :depth | depth printString ]
+]
+
 { #category : 'accessing' }
 MMCComparisonFileRow >> divergence [
 
@@ -121,6 +149,17 @@ MMCComparisonFileRow >> jaccard [
 MMCComparisonFileRow >> jaccardText [
 
 	^ self class percentTextOf: self jaccard
+]
+
+{ #category : 'depth' }
+MMCComparisonFileRow >> layerDepthOf: aBlock [
+	"Answer the value of aBlock on the layer comparison of the file, nil when there is none."
+
+	^ fileComparison isComparable
+		  ifFalse: [ nil ]
+		  ifTrue: [
+				  fileComparison layerComparison ifNotNil: [ :layers |
+					  aBlock value: layers ] ]
 ]
 
 { #category : 'printing' }
@@ -173,7 +212,7 @@ MMCComparisonFileRow >> setFileComparison: aFileComparison [
 
 { #category : 'sorting' }
 MMCComparisonFileRow >> sortKeyFor: aColumnSymbol [
-	"Answer the key used to sort on aColumnSymbol (#file #ratioA #ratioB #delta #jaccard #divergence #state). Numeric keys are nil when not available (to be sorted last)."
+	"Answer the key used to sort on aColumnSymbol (#file #ratioA #ratioB #delta #jaccard #divergence #state #depthA #depthB). Numeric keys are nil when not available (to be sorted last)."
 
 	aColumnSymbol = #file ifTrue: [ ^ self relativeName asLowercase ].
 	aColumnSymbol = #ratioA ifTrue: [ ^ self ratioA ].
@@ -182,6 +221,8 @@ MMCComparisonFileRow >> sortKeyFor: aColumnSymbol [
 	aColumnSymbol = #jaccard ifTrue: [ ^ self jaccard ].
 	aColumnSymbol = #divergence ifTrue: [ ^ self divergence ].
 	aColumnSymbol = #state ifTrue: [ ^ self state asString ].
+	aColumnSymbol = #depthA ifTrue: [ ^ self depthA ].
+	aColumnSymbol = #depthB ifTrue: [ ^ self depthB ].
 	^ nil
 ]
 
@@ -208,5 +249,7 @@ MMCComparisonFileRow >> textFor: aColumnSymbol [
 	aColumnSymbol = #jaccard ifTrue: [ ^ self jaccardText ].
 	aColumnSymbol = #divergence ifTrue: [ ^ self divergenceText ].
 	aColumnSymbol = #state ifTrue: [ ^ self stateText ].
+	aColumnSymbol = #depthA ifTrue: [ ^ self depthAText ].
+	aColumnSymbol = #depthB ifTrue: [ ^ self depthBText ].
 	^ '-'
 ]

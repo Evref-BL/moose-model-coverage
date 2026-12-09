@@ -8,11 +8,11 @@ Class {
 	#package : 'MooseModelCoverage-Compare-UI-Tests'
 }
 
-{ #category : 'tests' }
+{ #category : 'helpers' }
 MMCComparisonPresenterNavigationTest >> rowNamed: aName in: aPresenter [
+	"The node of the file named aName in the tree of the presenter."
 
-	^ aPresenter filesPresenter items detect: [ :each |
-		  each relativeName = aName ]
+	^ aPresenter fileNodeNamed: aName
 ]
 
 { #category : 'tests' }

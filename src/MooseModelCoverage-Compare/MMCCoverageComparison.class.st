@@ -126,6 +126,19 @@ MMCCoverageComparison >> comparisonsWithState: aState [
 			   each state = aState ])
 ]
 
+{ #category : 'filters' }
+MMCCoverageComparison >> comparisonsWithTypeMismatch [
+	"Answer the computed comparable files with a type mismatch (hasTypeMismatch), by decreasing significantTypeMismatchSize, then lowercase relative name. Nothing is computed; empty when nothing is comparable."
+
+	^ (self comparableFileComparisons select: [ :each |
+		   each hasTypeMismatch ]) sorted: [ :a :b |
+			  a significantTypeMismatchSize = b significantTypeMismatchSize
+				  ifTrue: [
+				  a relativeName asLowercase <= b relativeName asLowercase ]
+				  ifFalse: [
+				  a significantTypeMismatchSize > b significantTypeMismatchSize ] ]
+]
+
 { #category : 'actions' }
 MMCCoverageComparison >> computeAll [
 	"Compute the comparison of every common file (nothing when incomparable)."
@@ -513,6 +526,15 @@ MMCCoverageComparison >> sideOfA: aBooleanA b: aBooleanB [
 	^ nil
 ]
 
+{ #category : 'filters' }
+MMCCoverageComparison >> significantTypeMismatchSize [
+	"Total significant type mismatch characters over the computed comparable files."
+
+	^ self comparableFileComparisons
+		  inject: 0
+		  into: [ :sum :each | sum + each significantTypeMismatchSize ]
+]
+
 { #category : 'private' }
 MMCCoverageComparison >> sortedByDivergence: aCollectionOfFileComparisons [
 	"Sort by decreasing significantDivergenceSize, then decreasing relativeDivergence (nil counts as 0), then lowercase relative name."
@@ -559,6 +581,15 @@ MMCCoverageComparison >> typeComparisons [
 									    intervalsA: #(  )
 									    intervalsB: #(  )
 									    in: each ] ]) ]) sorted: [ :a :b | a sortsBefore: b ]
+]
+
+{ #category : 'filters' }
+MMCCoverageComparison >> typeMismatchSize [
+	"Total raw type mismatch characters over the computed comparable files."
+
+	^ self comparableFileComparisons
+		  inject: 0
+		  into: [ :sum :each | sum + each typeMismatchSize ]
 ]
 
 { #category : 'entity types' }

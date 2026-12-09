@@ -53,7 +53,7 @@ MMCComparisonPresenterWindowTest >> testClickingNextAndPreviousWalksTheZones [
 	| presenter |
 	presenter := self typedPresenter.
 	self withOpenWindowOf: presenter do: [ :window |
-			presenter filesPresenter selectIndex: 2.
+			presenter selectNode: (presenter fileNodeNamed: 'f2.txt').
 			presenter nextButton click.
 			self assert: presenter positionPresenter label equals: 'zone 1 / 2'.
 			presenter nextButton click.
@@ -72,7 +72,7 @@ MMCComparisonPresenterWindowTest >> testIncomparableComparisonOpensItsBannerWith
 	self withOpenWindowOf: presenter do: [ :window |
 			self assert:
 				(presenter bannerLines first beginsWith: 'Comparison impossible: ').
-			self assert: presenter filesPresenter items isEmpty.
+			self assert: presenter fileRoots isEmpty.
 			self assert: presenter textPresenter text asString equals: ''.
 			self deny: presenter nextButton isEnabled.
 			self deny: presenter previousButton isEnabled.
@@ -117,7 +117,7 @@ MMCComparisonPresenterWindowTest >> testSelectingARowShowsItsText [
 	| presenter |
 	presenter := self typedPresenter.
 	self withOpenWindowOf: presenter do: [ :window |
-			presenter filesPresenter selectIndex: 2.
+			presenter selectNode: (presenter fileNodeNamed: 'f2.txt').
 			self assert: (self selectedNameOf: presenter) equals: 'f2.txt'.
 			self
 				assert: presenter textPresenter text asString

@@ -11,6 +11,67 @@ MMCComparisonFileRowTest >> rowNamed: aName in: aComparison [
 	^ MMCComparisonFileRow on: (aComparison fileComparisonFor: aName)
 ]
 
+{ #category : 'tests - depths' }
+MMCComparisonFileRowTest >> testComparableFileWithoutLayerComparisonHasNoDepth [
+
+	| row |
+	row := MMCComparisonFileRow on: MMCComparisonFileComparisonStub new.
+	self assert: row depthA isNil.
+	self assert: row depthB isNil.
+	self assert: row depthAText equals: '-'.
+	self assert: row depthBText equals: '-'
+]
+
+{ #category : 'tests - depths' }
+MMCComparisonFileRowTest >> testDepthZeroIsShownAsZeroNotAsADash [
+	"Nothing covered on either side: the layers are empty, depth 0 (not unavailable)."
+
+	| row |
+	row := MMCComparisonFileRow on: self emptyCoverageComparison.
+	self assert: row depthA equals: 0.
+	self assert: row depthB equals: 0.
+	self assert: row depthAText equals: '0'.
+	self assert: row depthBText equals: '0'
+]
+
+{ #category : 'tests - depths' }
+MMCComparisonFileRowTest >> testDepthsAreIntegers [
+
+	| row |
+	row := MMCComparisonFileRow on:
+		       (self computedTypedComparison fileComparisonFor: 'f1.txt').
+	self assert: row depthA isInteger.
+	self assert: row depthB isInteger
+]
+
+{ #category : 'tests - depths' }
+MMCComparisonFileRowTest >> testDepthsDifferBetweenTheSides [
+	"Only A covers the single character: depth A 1, depth B 0."
+
+	| row |
+	row := MMCComparisonFileRow on: self oneCharacterComparison.
+	self assert: row depthA equals: 1.
+	self assert: row depthB equals: 0
+]
+
+{ #category : 'tests - depths' }
+MMCComparisonFileRowTest >> testDepthsOfTheTypedFilesByHand [
+	"f1: A Class 1-13 > Method 3-8 > Method 5-6 is 3 deep, B has disjoint entities (1). f2: one Method each side (1, 1). f3: A Class + Interface on 1-4 (2), B one Class (1)."
+
+	| comparison |
+	comparison := self computedTypedComparison.
+	{
+		('f1.txt' -> { 3. 1 }).
+		('f2.txt' -> { 1. 1 }).
+		('f3.txt' -> { 2. 1 }) } do: [ :each |
+			| row |
+			row := self rowNamed: each key in: comparison.
+			self assert: row depthA equals: each value first.
+			self assert: row depthB equals: each value last.
+			self assert: row depthAText equals: each value first printString.
+			self assert: row depthBText equals: each value last printString ]
+]
+
 { #category : 'tests' }
 MMCComparisonFileRowTest >> testDivergentFileFlags [
 
@@ -63,6 +124,17 @@ MMCComparisonFileRowTest >> testEmptyFileIsExcludedAsUnreadable [
 		raise: Error
 ]
 
+{ #category : 'tests - depths' }
+MMCComparisonFileRowTest >> testExcludedDepthColumnsGiveADashAndNoSortKey [
+
+	| row |
+	row := MMCComparisonFileRow on: self unreadableAFileComparison.
+	self assert: (row textFor: #depthA) equals: '-'.
+	self assert: (row textFor: #depthB) equals: '-'.
+	self assert: (row sortKeyFor: #depthA) isNil.
+	self assert: (row sortKeyFor: #depthB) isNil
+]
+
 { #category : 'tests' }
 MMCComparisonFileRowTest >> testExcludedSortKeysAreNilExceptFileAndState [
 
@@ -110,6 +182,29 @@ MMCComparisonFileRowTest >> testFileWithoutSignificantCharacterGivesNilValuesWit
 	self assert: row divergenceText equals: '-'.
 	self assert: row jaccardText equals: '100.0 %'.
 	self assert: row isIdentical
+]
+
+{ #category : 'tests - depths' }
+MMCComparisonFileRowTest >> testGoneFileHasNoDepth [
+
+	| row |
+	row := self
+		       rowNamed: 'gone.txt'
+		       in: self computedTypedComparisonWithGoneFile.
+	self assert: row isExcluded.
+	self assert: row depthA isNil.
+	self assert: row depthB isNil
+]
+
+{ #category : 'tests - depths' }
+MMCComparisonFileRowTest >> testHandComputedFileHasDepthOneOnBothSides [
+
+	| row |
+	row := MMCComparisonFileRow on: self handComparison.
+	self assert: row depthA equals: 1.
+	self assert: row depthB equals: 1.
+	self assert: row depthAText equals: '1'.
+	self assert: row depthBText equals: '1'
 ]
 
 { #category : 'tests' }
@@ -244,6 +339,18 @@ MMCComparisonFileRowTest >> testStateTexts [
 		equals: 'other'
 ]
 
+{ #category : 'tests - depths' }
+MMCComparisonFileRowTest >> testTextForAndSortKeyForTheDepthColumns [
+
+	| row |
+	row := MMCComparisonFileRow on:
+		       (self computedTypedComparison fileComparisonFor: 'f1.txt').
+	self assert: (row textFor: #depthA) equals: '3'.
+	self assert: (row textFor: #depthB) equals: '1'.
+	self assert: (row sortKeyFor: #depthA) equals: 3.
+	self assert: (row sortKeyFor: #depthB) equals: 1
+]
+
 { #category : 'tests' }
 MMCComparisonFileRowTest >> testTextForEveryColumn [
 
@@ -260,6 +367,17 @@ MMCComparisonFileRowTest >> testTextForEveryColumn [
 	self assert: (row textFor: #unknown) equals: '-'
 ]
 
+{ #category : 'tests - depths' }
+MMCComparisonFileRowTest >> testTextsDifferFileHasNoDepth [
+
+	| row |
+	row := MMCComparisonFileRow on: self textsDifferFileComparison.
+	self assert: row depthA isNil.
+	self assert: row depthB isNil.
+	self assert: row depthAText equals: '-'.
+	self assert: row depthBText equals: '-'
+]
+
 { #category : 'tests' }
 MMCComparisonFileRowTest >> testTextsDifferFileIsExcludedWithoutValues [
 
@@ -270,6 +388,17 @@ MMCComparisonFileRowTest >> testTextsDifferFileIsExcludedWithoutValues [
 	self assert: row ratioAText equals: '-'.
 	self assert: row deltaText equals: '-'.
 	self assert: row stateText equals: 'texts differ'
+]
+
+{ #category : 'tests - depths' }
+MMCComparisonFileRowTest >> testUnreadableFileHasNoDepth [
+
+	| row |
+	row := MMCComparisonFileRow on: self unreadableAFileComparison.
+	self assert: row depthA isNil.
+	self assert: row depthB isNil.
+	self assert: row depthAText equals: '-'.
+	self assert: row depthBText equals: '-'
 ]
 
 { #category : 'tests' }
