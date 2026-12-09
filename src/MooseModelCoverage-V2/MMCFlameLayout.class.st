@@ -23,6 +23,15 @@ MMCFlameLayout class >> boundedFraction: aNumber [
 		   self minimumFraction) min: self maximumFraction
 ]
 
+{ #category : 'mirroring' }
+MMCFlameLayout class >> columnAtX: anX width: aWidth padding: aPadding from: aLeft right: aRight mirrored: aBoolean [
+	"Pure. The inverse of #leftOfColumn:width:padding:from:right:mirrored: : the column (1 based, not bounded: 0 or less, or beyond the last one, when outside of the columns) whose box [left, left + aWidth) contains anX. Holds in both modes: for every column c and x in its box, answers c."
+
+	^ aBoolean
+		  ifTrue: [ (aRight - aPadding - anX / aWidth) ceiling ]
+		  ifFalse: [ anX - aLeft - aPadding // aWidth + 1 ]
+]
+
 { #category : 'metrics' }
 MMCFlameLayout class >> columnWidthFor: totalWidth columns: columnCount minimum: minWidth maximum: maxWidth [
 	"Width of a column when columnCount columns share totalWidth pixels: an equal share, never under minWidth (readable names) nor over maxWidth (no huge rectangles: the room left is empty). Pure computation."
@@ -84,6 +93,33 @@ MMCFlameLayout class >> fractionForHandleX: x widgetLeft: l widgetRight: r textM
 	fraction := r - x / width.
 	fraction := fraction min: width - textMinimum / width.
 	^ self boundedFraction: fraction
+]
+
+{ #category : 'mirroring' }
+MMCFlameLayout class >> handleFractionForX: x widgetLeft: l widgetRight: r textMinimum: textMinimum mirrored: aBoolean [
+	"Pure. The fraction of the widget given to the ruler when the edge of the ruler nearest the text is at x (the handle). Normal mode: the ruler is on the right of x (see #fractionForHandleX:widgetLeft:widgetRight:textMinimum:). Mirrored mode: it is on the left of x, the text on the right keeping at least textMinimum pixels."
+
+	| width fraction |
+	aBoolean ifFalse: [
+			^ self
+				  fractionForHandleX: x
+				  widgetLeft: l
+				  widgetRight: r
+				  textMinimum: textMinimum ].
+	width := r - l.
+	width <= 0 ifTrue: [ ^ self defaultFraction ].
+	fraction := x - l / width.
+	fraction := fraction min: width - textMinimum / width.
+	^ self boundedFraction: fraction
+]
+
+{ #category : 'mirroring' }
+MMCFlameLayout class >> leftOfColumn: aColumn width: aWidth padding: aPadding from: aLeft right: aRight mirrored: aBoolean [
+	"Pure. The left x of the box of the column aColumn (1 based, 1 is the one nearest the text). Normal mode (the text is on the left of the ruler spanning aLeft to aRight): the columns start aPadding after aLeft and go to the right. Mirrored mode (the text is on the right of the ruler): the same columns, mirror image, start aPadding before aRight and go to the left. The box of a column is [left, left + aWidth)."
+
+	^ aBoolean
+		  ifTrue: [ aRight - aPadding - (aColumn * aWidth) ]
+		  ifFalse: [ aLeft + aPadding + (aColumn - 1 * aWidth) ]
 ]
 
 { #category : 'metrics' }

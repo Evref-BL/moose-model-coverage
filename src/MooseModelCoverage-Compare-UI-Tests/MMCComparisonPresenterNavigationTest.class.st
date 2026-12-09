@@ -40,10 +40,14 @@ MMCComparisonPresenterNavigationTest >> testApplyThemeKeepsTheSelectionAndTheZon
 
 	| presenter |
 	presenter := self typedPresenter.
-	presenter goNext.
+	presenter compactZonesPresenter selectIndex: 1.
+	self assert: presenter state zoneIndexOfCurrent equals: 1.
 	presenter applyTheme: #light.
 	self assert: (self selectedNameOf: presenter) equals: 'f1.txt'.
-	self assert: presenter positionPresenter label equals: 'zone 1 / 6'
+	self assert: presenter state zoneIndexOfCurrent equals: 1.
+	self
+		assert: presenter compactZonesPresenter selection selectedIndex
+		equals: 1
 ]
 
 { #category : 'tests' }
@@ -82,7 +86,7 @@ MMCComparisonPresenterNavigationTest >> testBackToAllTypesRestoresFilesAndZones 
 	self
 		assert: (self rowNamesOf: presenter) asArray
 		equals: #( 'f1.txt' 'f2.txt' 'f3.txt' ).
-	self assert: presenter zonesPresenter items size equals: 6
+	self assert: presenter compactZonesPresenter items size equals: 6
 ]
 
 { #category : 'tests' }
@@ -122,8 +126,10 @@ MMCComparisonPresenterNavigationTest >> testModeIdenticalListsOnlyF3AndDropsTheS
 		equals: #( 'f3.txt' ).
 	self assert: (self selectedNameOf: presenter) isNil.
 	self assert: presenter textPresenter text asString equals: ''.
-	self assert: presenter zonesPresenter items isEmpty.
-	self assert: presenter positionPresenter label equals: 'no zone'
+	self assert: presenter compactZonesPresenter items isEmpty.
+	self assert: presenter state navigator positionText equals: 'no zone'.
+	self assert:
+		presenter navigationAPresenter treePresenter roots isEmpty
 ]
 
 { #category : 'tests' }
@@ -159,32 +165,42 @@ MMCComparisonPresenterNavigationTest >> testNameFilterKeepingTheSelectedFileKeep
 
 { #category : 'tests' }
 MMCComparisonPresenterNavigationTest >> testNextAndPreviousWalkTheZonesOfTheSecondFile [
+	"The walk (next / previous) stays in the pure navigator of the state; the presenter shows the current zone in the compact list and the text."
 
-	| presenter |
+	| presenter list |
 	presenter := self typedPresenter.
 	self selectFileNamed: 'f2.txt' in: presenter.
-	presenter goNext.
-	self assert: presenter positionPresenter label equals: 'zone 1 / 2'.
-	self deny: presenter previousButton isEnabled.
-	self assert: presenter nextButton isEnabled.
+	list := presenter compactZonesPresenter.
+	self assert: presenter state navigator positionText equals: 'no zone'.
+	self assert: list selection isEmpty.
+	presenter state navigator next.
+	presenter refreshZoneSelection.
+	self
+		assert: presenter state navigator positionText
+		equals: 'zone 1 / 2'.
+	self assert: list selection selectedIndex equals: 1.
 	self
 		assert: presenter textPresenter selectionInterval
 		equals: (4 to: 6).
-	presenter goNext.
-	self assert: presenter positionPresenter label equals: 'zone 2 / 2'.
-	self assert: presenter previousButton isEnabled.
-	self deny: presenter nextButton isEnabled.
+	presenter state navigator next.
+	presenter refreshZoneSelection.
+	self
+		assert: presenter state navigator positionText
+		equals: 'zone 2 / 2'.
 	self
 		assert: presenter textPresenter selectionInterval
 		equals: (8 to: 9).
-	self assert: presenter zonesPresenter selectedItem
-		== presenter zonesPresenter items last.
-	presenter goNext.
-	self assert: presenter positionPresenter label equals: 'zone 2 / 2'.
-	presenter goPrevious.
-	self assert: presenter positionPresenter label equals: 'zone 1 / 2'.
-	self assert: presenter zonesPresenter selectedItem
-		== presenter zonesPresenter items first
+	self assert: list selection selectedItem == list items last.
+	presenter state navigator next.
+	self
+		assert: presenter state navigator positionText
+		equals: 'zone 2 / 2'.
+	presenter state navigator previous.
+	presenter refreshZoneSelection.
+	self
+		assert: presenter state navigator positionText
+		equals: 'zone 1 / 2'.
+	self assert: list selection selectedItem == list items first
 ]
 
 { #category : 'tests' }
@@ -208,22 +224,31 @@ MMCComparisonPresenterNavigationTest >> testSelectingNoFileEmptiesTheView [
 	presenter fileSelectionChangedTo: nil.
 	self assert: (self selectedNameOf: presenter) isNil.
 	self assert: presenter textPresenter text asString equals: ''.
-	self assert: presenter zonesPresenter items isEmpty.
+	self assert: presenter compactZonesPresenter items isEmpty.
+	self assert:
+		presenter navigationAPresenter treePresenter roots isEmpty.
+	self assert:
+		presenter navigationBPresenter treePresenter roots isEmpty.
 	self assert: presenter decorators isEmpty
 ]
 
 { #category : 'tests' }
 MMCComparisonPresenterNavigationTest >> testSelectingTheIdenticalFileShowsNoZoneAndOneHighlight [
-	"f3.txt abcd: both cover 1-4 as a Class, no divergence."
+	"f3.txt abcd: both cover 1-4 as a Class (A has also an Interface 1-4: two roots in its navigation), no divergence."
 
 	| presenter |
 	presenter := self typedPresenter.
 	self selectFileNamed: 'f3.txt' in: presenter.
 	self assert: presenter textPresenter text asString equals: 'abcd'.
-	self assert: presenter zonesPresenter items isEmpty.
+	self assert: presenter compactZonesPresenter items isEmpty.
 	self assert: presenter decorators size equals: 1.
-	self deny: presenter nextButton isEnabled.
-	self deny: presenter previousButton isEnabled
+	self deny: presenter state navigator canGoNext.
+	self
+		assert: presenter navigationAPresenter treePresenter roots size
+		equals: 2.
+	self
+		assert: presenter navigationBPresenter treePresenter roots size
+		equals: 1
 ]
 
 { #category : 'tests' }
@@ -237,7 +262,8 @@ MMCComparisonPresenterNavigationTest >> testSelectingTheSecondFileShowsItsTextZo
 	self
 		assert: presenter textPresenter text asString
 		equals: 'abcdefghij'.
-	zones := presenter zonesPresenter items.
+	zones := presenter compactZonesPresenter items collect: [ :each |
+		         each zone ].
 	self
 		assert: (zones collect: [ :each | each interval first ]) asArray
 		equals: #( 4 8 ).
@@ -245,7 +271,7 @@ MMCComparisonPresenterNavigationTest >> testSelectingTheSecondFileShowsItsTextZo
 		assert: (zones collect: [ :each | each interval last ]) asArray
 		equals: #( 6 9 ).
 	self assert: presenter decorators size equals: 3.
-	self assert: presenter positionPresenter label equals: 'no zone'
+	self assert: presenter state navigator positionText equals: 'no zone'
 ]
 
 { #category : 'tests' }
@@ -259,11 +285,17 @@ MMCComparisonPresenterNavigationTest >> testTypeClassRestrictsFilesAndZones [
 		assert: (self rowNamesOf: presenter) asArray
 		equals: #( 'f1.txt' ).
 	self
-		assert: (presenter zonesPresenter items collect: [ :each |
-				 each interval first ]) asArray
+		assert: (presenter compactZonesPresenter items collect: [ :each |
+				 each zone interval first ]) asArray
 		equals: #( 5 8 34 ).
-	presenter goNext.
-	self assert: presenter positionPresenter label equals: 'zone 1 / 3'
+	self
+		assert: presenter compactZonesPresenter items size
+		equals: presenter infosPresenter zonesPresenter items size.
+	presenter zoneSelectionChangedTo:
+		presenter compactZonesPresenter items first.
+	self
+		assert: presenter state navigator positionText
+		equals: 'zone 1 / 3'
 ]
 
 { #category : 'tests' }
@@ -271,9 +303,12 @@ MMCComparisonPresenterNavigationTest >> testZoneSelectionChangedToNilChangesNoth
 
 	| presenter |
 	presenter := self typedPresenter.
-	presenter goNext.
+	presenter zoneSelectionChangedTo:
+		presenter compactZonesPresenter items first.
 	presenter zoneSelectionChangedTo: nil.
-	self assert: presenter positionPresenter label equals: 'zone 1 / 6'
+	self
+		assert: presenter state navigator positionText
+		equals: 'zone 1 / 6'
 ]
 
 { #category : 'tests' }
@@ -281,12 +316,16 @@ MMCComparisonPresenterNavigationTest >> testZoneSelectionMovesTheNavigationAndTh
 
 	| presenter zone |
 	presenter := self typedPresenter.
-	zone := presenter zonesPresenter items last.
+	zone := presenter compactZonesPresenter items last.
+	self assert: zone index equals: 6.
 	presenter zoneSelectionChangedTo: zone.
-	self assert: presenter positionPresenter label equals: 'zone 6 / 6'.
+	self
+		assert: presenter state navigator positionText
+		equals: 'zone 6 / 6'.
+	self assert: presenter state zoneIndexOfCurrent equals: 6.
 	self
 		assert: presenter textPresenter selectionInterval
 		equals: (34 to: 35).
-	self deny: presenter nextButton isEnabled.
-	self assert: presenter previousButton isEnabled
+	self deny: presenter state navigator canGoNext.
+	self assert: presenter state navigator canGoPrevious
 ]

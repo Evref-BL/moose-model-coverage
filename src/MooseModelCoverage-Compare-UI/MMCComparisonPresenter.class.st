@@ -1,5 +1,5 @@
 "
-Thin Spec2 view of a coverage comparison (MMCCoverageComparison): a banner on top (verdict, figures), on the left the filters and the ranked files, in the center the text of the selected file with the four-color highlight and the zone navigation, on the right a notebook (Zones, Types, Layers, Warnings). All the formatting, filtering and navigation logic lives in the pure classes (MMCComparisonViewState and its helpers); this class only wires widgets. Full computation is done when the presenter is built, if the verdict is comparable. Open with #openOn:and: or build without opening with #forComparison:.
+Thin Spec2 view of a coverage comparison (MMCCoverageComparison). Top: a slim verdict banner, the filters (mode, type, name) with the Infos button on one line, and a short wide band with the ranked files (tree). Middle, five columns separated by two movable dividers: navigation of model A | flame of A (left, mirrored), text of the selected file with its legend, flame of B (right) and the vertical scroll bar at the far right (the flames and the scroll bar are rulers of the text widget, only when the texts of A and B are identical) | navigation of model B. Bottom: a compact list of the divergence zones of the file. Summary, Zones, Types, Layers and Warnings live in a separate window (MMCComparisonInfosPresenter) opened by the Infos button (one at a time, closed with this window). All the formatting, filtering and navigation logic lives in the pure classes (MMCComparisonViewState and its helpers); this class only wires widgets. Full computation is done when the presenter is built, if the verdict is comparable. Open with #openOn:and: or build without opening with #forComparison:.
 "
 Class {
 	#name : 'MMCComparisonPresenter',
@@ -16,22 +16,23 @@ Class {
 		'typePresenter',
 		'namePresenter',
 		'filesPresenter',
-		'previousButton',
-		'nextButton',
-		'positionPresenter',
 		'textPresenter',
 		'legendPresenter',
-		'notebookPresenter',
-		'zonesPresenter',
-		'typesPresenter',
-		'layersPresenter',
-		'warningsPresenter',
 		'legendDecorators',
 		'bannerDecorators',
 		'fileRoots',
 		'sortColumn',
 		'sortAscending',
-		'fileColumnKeys'
+		'fileColumnKeys',
+		'navigationAPresenter',
+		'navigationBPresenter',
+		'compactZonesPresenter',
+		'infosButton',
+		'infosPresenter',
+		'infosWindow',
+		'flameRulerA',
+		'flameRulerB',
+		'scrollbarRuler'
 	],
 	#category : 'MooseModelCoverage-Compare-UI',
 	#package : 'MooseModelCoverage-Compare-UI'
@@ -102,24 +103,32 @@ MMCComparisonPresenter >> applyTheme: aSymbol [
 	self refreshHighlights
 ]
 
-{ #category : 'initialization' }
-MMCComparisonPresenter >> bannerLineCount [
-	"Lines of the banner text (at least two, at most eight)."
+{ #category : 'layout' }
+MMCComparisonPresenter >> bannerHeight [
+	"Height of the slim banner strip (its lines and a small padding)."
 
-	^ (self bannerLines size max: 2) min: 8
+	^ MMCFontMetrics lineHeight * self bannerLineCount
+	  + (MMCFontMetrics scaled: 12)
 ]
 
-{ #category : 'updating' }
+{ #category : 'banner' }
+MMCComparisonPresenter >> bannerLineCount [
+	"Lines of the banner text (at least one, at most eight)."
+
+	^ (self bannerLines size max: 1) min: 8
+]
+
+{ #category : 'banner' }
 MMCComparisonPresenter >> bannerLines [
-	"Lines of the banner: verdict, detail lines, and a pointer to the warnings when there are some."
+	"Lines of the slim banner: the verdict; when the comparison is impossible also the detail lines (the reasons); a pointer to the Infos window when there are warnings."
 
 	| header lines |
 	header := state header.
 	lines := OrderedCollection with: header bannerText.
-	lines addAll: header detailLines.
+	header isComparable ifFalse: [ lines addAll: header detailLines ].
 	header hasWarnings ifTrue: [
 			lines add: header warningLines size printString
-				, ' warning(s): see the Warnings tab' ].
+				, ' warning(s): see Infos (Warnings tab)' ].
 	^ lines
 ]
 
@@ -136,6 +145,14 @@ MMCComparisonPresenter >> buildBanner [
 	bannerPresenter := self newText.
 	bannerPresenter beNotEditable.
 	bannerPresenter beWrapWord
+]
+
+{ #category : 'building' }
+MMCComparisonPresenter >> buildCompactZones [
+	"The compact list of the divergence zones of the selected file, at the bottom of the window."
+
+	compactZonesPresenter := self newList.
+	compactZonesPresenter display: [ :row | row label ]
 ]
 
 { #category : 'updating' }
@@ -174,9 +191,9 @@ MMCComparisonPresenter >> buildFilesTable [
 			self installSortingStrategiesOn: announcement widget ]
 ]
 
-{ #category : 'initialization' }
+{ #category : 'building' }
 MMCComparisonPresenter >> buildFilters [
-	"Mode and type drop lists and the name filter."
+	"Mode and type drop lists, the name filter and the Infos button, meant for one line above the files."
 
 	modePresenter := self newDropList.
 	modePresenter
@@ -188,12 +205,18 @@ MMCComparisonPresenter >> buildFilters [
 		display: [ :each | each ifNil: [ 'All types' ] ];
 		help: 'Restrict the files and the zones to a type'.
 	namePresenter := self newTextInput.
-	namePresenter placeholder: 'Filter files'
+	namePresenter placeholder: 'Filter files'.
+	infosButton := self newButton.
+	infosButton
+		label: 'Infos';
+		help:
+			'Open the window with the summary, the zones, the types, the layers and the warnings';
+		action: [ self showInfos ]
 ]
 
-{ #category : 'updating' }
+{ #category : 'building' }
 MMCComparisonPresenter >> buildLegend [
-	"The legend line: the texts of the legend entries, each highlighted in its color."
+	"The legend line: the texts of the legend entries, each highlighted in its color, then (not highlighted) the note on the flames when they are unavailable."
 
 	| entries text |
 	entries := (state colorPlanFor: theme) legendEntries.
@@ -209,66 +232,34 @@ MMCComparisonPresenter >> buildLegend [
 					 highlightColor: (entry at: #color);
 					 interval: (start to: start + label size);
 					 yourself) ].
+	self flamesNote ifNotNil: [ :note |
+			text position > 0 ifTrue: [ text nextPutAll: '   ' ].
+			text nextPutAll: note ].
 	legendPresenter text: text contents
 ]
 
-{ #category : 'initialization' }
-MMCComparisonPresenter >> buildNavigation [
-	"Previous / Next buttons and the position label."
+{ #category : 'building' }
+MMCComparisonPresenter >> buildNavigations [
+	"The navigation trees of model A and of model B (fed by the navigators of the view state)."
 
-	previousButton := self newButton.
-	previousButton
-		label: 'Previous';
-		help: 'Previous zone';
-		action: [ self goPrevious ].
-	nextButton := self newButton.
-	nextButton
-		label: 'Next';
-		help: 'Next zone';
-		action: [ self goNext ].
-	positionPresenter := self newLabel
+	navigationAPresenter := self instantiate: MMCModelNavigationPresenter.
+	navigationAPresenter
+		emptyMessage: 'No file selected';
+		onSelect: [ :entity | self entitySelected: entity side: #A ].
+	navigationBPresenter := self instantiate: MMCModelNavigationPresenter.
+	navigationBPresenter
+		emptyMessage: 'No file selected';
+		onSelect: [ :entity | self entitySelected: entity side: #B ]
 ]
 
-{ #category : 'initialization' }
-MMCComparisonPresenter >> buildNotebook [
-	"Right panel: Zones, Types, Layers and Warnings."
-
-	zonesPresenter := self newList.
-	zonesPresenter display: [ :zone | state navigator zoneLabelFor: zone ].
-	typesPresenter := self newTable.
-	#( 'Type' #typeName 'Only A' #onlyA 'Only B' #onlyB 'Both' #both
-	   'Divergence' #divergence 'Share' #shareText ) pairsDo: [
-			:title
-			:selector |
-			typesPresenter addColumn: (SpStringTableColumn new
-					 title: title;
-					 evaluated: [ :row | (row perform: selector) asString ];
-					 yourself) ].
-	layersPresenter := self newTable.
-	layersPresenter
-		addColumn: (SpStringTableColumn new
-				 title: 'Layer';
-				 evaluated: [ :each | each key asString ];
-				 yourself);
-		addColumn: (SpStringTableColumn new
-				 title: 'Value';
-				 evaluated: [ :each | each value asString ];
-				 yourself).
-	warningsPresenter := self newList.
-	notebookPresenter := self newNotebook.
-	notebookPresenter
-		addPageTitle: 'Zones' provider: [ zonesPresenter ];
-		addPageTitle: 'Types' provider: [ typesPresenter ];
-		addPageTitle: 'Layers' provider: [ layersPresenter ];
-		addPageTitle: 'Warnings' provider: [ warningsPresenter ]
-]
-
-{ #category : 'initialization' }
+{ #category : 'building' }
 MMCComparisonPresenter >> buildTextWidgets [
-	"The read-only text of the selected file, and the legend line."
+	"The read-only text of the selected file (one source line is one visual line: the flame rectangles are aligned on the lines), and the legend line."
 
 	textPresenter := self newText.
-	textPresenter beNotEditable.
+	textPresenter
+		beNotEditable;
+		beNotWrapWord.
 	textPresenter whenBuiltDo: [ self textWidgetBuilt ].
 	legendPresenter := self newText.
 	legendPresenter beNotEditable.
@@ -288,6 +279,27 @@ MMCComparisonPresenter >> clearDecorators [
 	legendDecorators := OrderedCollection new
 ]
 
+{ #category : 'infos' }
+MMCComparisonPresenter >> closeInfos [
+	"Close the infos window opened by this presenter, if any (no other window)."
+
+	| window |
+	window := infosWindow.
+	infosWindow := nil.
+	infosPresenter := nil.
+	(window notNil and: [ window isOpen ]) ifTrue: [ window close ]
+]
+
+{ #category : 'layout' }
+MMCComparisonPresenter >> codePanelLayout [
+	"The text of the file (the flames and the scroll bar are rulers of its widget) and the legend line."
+
+	^ SpBoxLayout newTopToBottom
+		  add: textPresenter;
+		  add: legendPresenter height: MMCFontMetrics lineHeight * 2;
+		  yourself
+]
+
 { #category : 'initialization' }
 MMCComparisonPresenter >> columnFor: aKey titled: aTitle [
 	"A string column showing the text of the node for aKey, sorted with the sort key of the node (nodes without value last). The table only sorts the roots; the whole tree is sorted by sortFilesBy:ascending:."
@@ -299,6 +311,31 @@ MMCComparisonPresenter >> columnFor: aKey titled: aTitle [
 		  yourself
 ]
 
+{ #category : 'layout' }
+MMCComparisonPresenter >> columnsLayout [
+	"Three panels separated by two movable dividers (sliders at 0.2 and 0.8 of the width): navigation of A | code between the flames | navigation of B."
+
+	^ SpPanedLayout newLeftToRight
+		  positionOfSlider: 0.2;
+		  first: (self
+				   titled: 'Model A: ' , comparison labelA
+				   around: navigationAPresenter);
+		  second: (SpPanedLayout newLeftToRight
+				   positionOfSlider: 0.75;
+				   first: (self titled: 'Code' around: self codePanelLayout);
+				   second: (self
+						    titled: 'Model B: ' , comparison labelB
+						    around: navigationBPresenter);
+				   yourself);
+		  yourself
+]
+
+{ #category : 'accessing' }
+MMCComparisonPresenter >> compactZonesPresenter [
+
+	^ compactZonesPresenter
+]
+
 { #category : 'accessing' }
 MMCComparisonPresenter >> comparison [
 
@@ -307,7 +344,7 @@ MMCComparisonPresenter >> comparison [
 
 { #category : 'initialization' }
 MMCComparisonPresenter >> connectPresenters [
-	"Wire the events of the filters, the table, the buttons and the zones."
+	"Wire the events of the filters, the table and the compact zones."
 
 	modePresenter whenSelectedItemChangedDo: [ :mode |
 		self filterChanged ].
@@ -315,7 +352,7 @@ MMCComparisonPresenter >> connectPresenters [
 	namePresenter whenTextChangedDo: [ :text | self filterChanged ].
 	filesPresenter whenSelectionChangedDo: [ :selection |
 		self fileSelectionChangedTo: selection selectedItem ].
-	zonesPresenter whenSelectionChangedDo: [ :selection |
+	compactZonesPresenter whenSelectionChangedDo: [ :selection |
 		self zoneSelectionChangedTo: selection selectedItem ]
 ]
 
@@ -326,22 +363,21 @@ MMCComparisonPresenter >> decorators [
 	^ decorators
 ]
 
-{ #category : 'initialization' }
+{ #category : 'layout' }
 MMCComparisonPresenter >> defaultLayout [
-	"Banner on top (fixed height); below, three panels separated by two movable dividers: filters and files, text with navigation, and the notebook."
+	"Slim banner, the filters on one line with the Infos button, the short wide band of the files, the five columns (navigation A | flame A + text + flame B | navigation B) and the compact list of the zones at the bottom."
 
 	^ SpBoxLayout newTopToBottom
-		  add: (self titled: 'Comparison' around: bannerPresenter)
-		  height: (MMCFontMetrics frameHeightForLines: self bannerLineCount);
-		  add: (SpPanedLayout newLeftToRight
-				   positionOfSlider: 0.3;
-				   first: self filesColumnLayout;
-				   second: (SpPanedLayout newLeftToRight
-						    positionOfSlider: 0.62;
-						    first: self textColumnLayout;
-						    second: (self titled: 'Details' around: notebookPresenter);
-						    yourself);
-				   yourself);
+		  add: bannerPresenter height: self bannerHeight;
+		  add: self filtersLayout height: MMCFontMetrics lineHeight * 2;
+		  add: (self titled: 'Files' around: filesPresenter)
+		  height: (MMCFontMetrics frameHeightForLines: 7);
+		  add: self columnsLayout;
+		  add:
+			  (self titled: 'Divergence zones' around: compactZonesPresenter)
+		  height:
+			  (MMCFontMetrics frameHeightForLines: 5)
+			  + (MMCFontMetrics scaled: 16);
 		  yourself
 ]
 
@@ -359,9 +395,17 @@ MMCComparisonPresenter >> detectedThemeFor: aBackgroundColor [
 	^ MMCColorPalette themeForBackground: color
 ]
 
-{ #category : 'updating' }
+{ #category : 'refreshing' }
+MMCComparisonPresenter >> emptyMessageForSide: aSide [
+	"Why the navigation of aSide is empty."
+
+	state selectedFile ifNil: [ ^ 'No file selected' ].
+	^ 'Model ' , aSide asString , ' unavailable for this file'
+]
+
+{ #category : 'refreshing' }
 MMCComparisonPresenter >> enableAccordingToVerdict [
-	"Filters, tables and buttons are disabled when the comparison is impossible."
+	"Filters, tables, lists and buttons are disabled when the comparison is impossible (only the banner stays)."
 
 	| comparable |
 	comparable := state header isComparable.
@@ -370,12 +414,26 @@ MMCComparisonPresenter >> enableAccordingToVerdict [
 		typePresenter.
 		namePresenter.
 		filesPresenter.
-		previousButton.
-		nextButton.
-		zonesPresenter.
-		typesPresenter.
-		layersPresenter } do: [ :each | each enabled: comparable ].
-	self refreshNavigation
+		infosButton.
+		compactZonesPresenter.
+		navigationAPresenter.
+		navigationBPresenter } do: [ :each | each enabled: comparable ].
+	self refreshZoneSelection
+]
+
+{ #category : 'navigation' }
+MMCComparisonPresenter >> entitySelected: anEntity side: aSide [
+	"The user selected anEntity in the navigation of aSide: emphasize it in the flame of that side and select its first interval in the shared text (scrolled to). Nothing feeds back: the text and the trees do not notify."
+
+	| interval |
+	isRefreshing ifTrue: [ ^ self ].
+	flameRulerA ifNotNil: [ :ruler |
+		ruler emphasizedEntity: (aSide == #A ifTrue: [ anEntity ]) ].
+	flameRulerB ifNotNil: [ :ruler |
+		ruler emphasizedEntity: (aSide == #B ifTrue: [ anEntity ]) ].
+	interval := state entityRegionsInfoFor: anEntity side: aSide.
+	(interval notNil and: [ aSide == #A or: [ state textsAreConsistent ] ])
+		ifTrue: [ self showInterval: interval ]
 ]
 
 { #category : 'accessing' }
@@ -416,21 +474,6 @@ MMCComparisonPresenter >> fileText [
 	file coverageA isReadable ifTrue: [ ^ file coverageA text ].
 	file coverageB isReadable ifTrue: [ ^ file coverageB text ].
 	^ ''
-]
-
-{ #category : 'initialization' }
-MMCComparisonPresenter >> filesColumnLayout [
-	"Filters above the ranked files."
-
-	^ SpBoxLayout newTopToBottom
-		  add: (SpBoxLayout newLeftToRight
-				   add: modePresenter;
-				   add: typePresenter;
-				   yourself)
-		  height: MMCFontMetrics lineHeight * 2;
-		  add: namePresenter height: MMCFontMetrics lineHeight * 2;
-		  add: (self titled: 'Files' around: filesPresenter);
-		  yourself
 ]
 
 { #category : 'accessing' }
@@ -478,15 +521,6 @@ MMCComparisonPresenter >> fillFilters [
 	modePresenter selectItem: state filter mode
 ]
 
-{ #category : 'updating' }
-MMCComparisonPresenter >> fillNotebook [
-	"Types, layers and warnings do not depend on the selected file."
-
-	typesPresenter items: state typeRows.
-	layersPresenter items: state layerRows.
-	warningsPresenter items: state header warningLines
-]
-
 { #category : 'actions' }
 MMCComparisonPresenter >> filterChanged [
 	"The mode or the name filter changed: refresh the rows."
@@ -495,6 +529,71 @@ MMCComparisonPresenter >> filterChanged [
 	state filter mode: (modePresenter selectedItem ifNil: [ #all ]).
 	state filter nameFragment: namePresenter text asString trimmed.
 	self refreshRows
+]
+
+{ #category : 'layout' }
+MMCComparisonPresenter >> filtersLayout [
+	"Mode, type and name filters and the Infos button on ONE line."
+
+	^ SpBoxLayout newLeftToRight
+		  spacing: (MMCFontMetrics scaled: 4);
+		  add: modePresenter width: (MMCFontMetrics scaled: 140);
+		  add: typePresenter width: (MMCFontMetrics scaled: 220);
+		  add: namePresenter;
+		  add: infosButton
+		  width: (MMCFontMetrics buttonWidthFor: 'Infos' minimum: 80);
+		  yourself
+]
+
+{ #category : 'flames' }
+MMCComparisonPresenter >> flamePalette [
+	"Palette on the type names of both sides of the selected file."
+
+	| names |
+	names := Set new.
+	#( #A #B ) do: [ :side |
+			(state coverageOfSide: side) ifNotNil: [ :coverage |
+				names addAll: coverage typeNames ] ].
+	^ MMCColorPalette forTypeNames: names asArray theme: theme
+]
+
+{ #category : 'flames' }
+MMCComparisonPresenter >> flameRulerA [
+	"The flame ruler of model A (left, mirrored), nil until the text widget is built."
+
+	^ flameRulerA
+]
+
+{ #category : 'flames' }
+MMCComparisonPresenter >> flameRulerB [
+	"The flame ruler of model B (right), nil until the text widget is built."
+
+	^ flameRulerB
+]
+
+{ #category : 'navigation' }
+MMCComparisonPresenter >> flameSelected: anEntity side: aSide [
+	"A frame of the flame of aSide was clicked: select its entity in the navigation of that side (without callback), emphasize it and jump to its first interval."
+
+	anEntity ifNil: [ ^ self ].
+	(aSide == #A
+		 ifTrue: [ navigationAPresenter ]
+		 ifFalse: [ navigationBPresenter ]) selectEntity: anEntity.
+	self entitySelected: anEntity side: aSide
+]
+
+{ #category : 'flames' }
+MMCComparisonPresenter >> flamesNote [
+	"Short message when the file is comparable but the flames cannot be shown, nil otherwise."
+
+	| file |
+	file := state selectedFile.
+	(file isNil or: [ file isComparable not ]) ifTrue: [ ^ nil ].
+	state textsAreConsistent ifTrue: [ ^ nil ].
+	^ ((state coverageOfSide: #A) notNil and: [
+		   (state coverageOfSide: #B) notNil ])
+		  ifTrue: [ 'Texts differ: flames unavailable' ]
+		  ifFalse: [ 'One side unreadable: flames unavailable' ]
 ]
 
 { #category : 'accessing' }
@@ -507,27 +606,63 @@ MMCComparisonPresenter >> folderNodeNamed: aPath [
 	^ nil
 ]
 
-{ #category : 'actions' }
-MMCComparisonPresenter >> goNext [
-	"Select the next zone (stays on the last one)."
+{ #category : 'flames' }
+MMCComparisonPresenter >> geometryOfSide: aSide palette: aPalette [
+	"Layer geometry of aSide fit to the height of the text widget, colored like the layers view (type and depth, heat by depth)."
 
-	state navigator next.
-	self refreshNavigation
+	| geometry lineHeight bandWidth |
+	lineHeight := MMCFontMetrics lineHeight.
+	bandWidth := MMCFontMetrics scaled: 28.
+	geometry := aSide == #A
+		            ifTrue: [
+		            state geometryA: lineHeight bandWidth: bandWidth ]
+		            ifFalse: [
+		            state geometryB: lineHeight bandWidth: bandWidth ].
+	geometry ifNil: [ ^ nil ].
+	geometry
+		fitHeight: self viewportHeight;
+		colorBlock: [ :region :row |
+				aPalette
+					colorForType: (region entity ifNotNil: [ :entity |
+								 MMCTypeName ofClass: entity class ])
+					depth: row - 1 ];
+		heatColorBlock: [ :depth | self heatColorForDepth: depth ].
+	^ geometry
 ]
 
-{ #category : 'actions' }
-MMCComparisonPresenter >> goPrevious [
-	"Select the previous zone (stays on the first one)."
+{ #category : 'flames' }
+MMCComparisonPresenter >> heatColorForDepth: aDepth [
+	"From yellow (depth 1) to red (depth 6 and more), like the layers view."
 
-	state navigator previous.
-	self refreshNavigation
+	^ Color h: 60 - ((aDepth - 1 min: 5) * 12) s: 0.85 v: 0.95
 ]
 
-{ #category : 'initialization' }
+{ #category : 'accessing' }
+MMCComparisonPresenter >> infosButton [
+
+	^ infosButton
+]
+
+{ #category : 'infos' }
+MMCComparisonPresenter >> infosPresenter [
+	"The presenter of the infos window, created on first use WITHOUT opening any window."
+
+	^ infosPresenter ifNil: [
+		  infosPresenter := MMCComparisonInfosPresenter on: state ]
+]
+
+{ #category : 'infos' }
+MMCComparisonPresenter >> infosWindow [
+	"The open infos window (window presenter), nil when none."
+
+	^ infosWindow
+]
+
+{ #category : 'layout' }
 MMCComparisonPresenter >> initialExtent [
-	"Base size of the window, grown with the font height within the screen."
+	"Base size of the window (wide: five columns), grown with the font height within the screen."
 
-	^ MMCFontMetrics scaledExtent: 1300 @ 760
+	^ MMCFontMetrics scaledExtent: 1500 @ 900
 ]
 
 { #category : 'initialization' }
@@ -540,14 +675,13 @@ MMCComparisonPresenter >> initializePresenters [
 	self buildBanner.
 	self buildFilters.
 	self buildFilesTable.
-	self buildNavigation.
+	self buildNavigations.
 	self buildTextWidgets.
-	self buildNotebook.
+	self buildCompactZones.
 	self fillBanner.
 	self fillFilters.
 	self refreshRows.
 	self selectFirstFile.
-	self fillNotebook.
 	self enableAccordingToVerdict
 ]
 
@@ -557,7 +691,36 @@ MMCComparisonPresenter >> initializeWindow: aWindowPresenter [
 	super initializeWindow: aWindowPresenter.
 	aWindowPresenter initialExtent: self initialExtent.
 	"The Morphic adapter expands the whole tree when the widget is built, and FastTable keeps the selection by row index: select the first ranked file again once built."
-	aWindowPresenter whenOpenedDo: [ self selectFirstFile ]
+	aWindowPresenter whenOpenedDo: [ self selectFirstFile ].
+	"Closing the comparison closes its own infos window, and only that one."
+	aWindowPresenter whenClosedDo: [ self closeInfos ]
+]
+
+{ #category : 'flames' }
+MMCComparisonPresenter >> installRulers [
+	"Put on the widget of the text the flame of A (left, mirrored: set BEFORE the ruler is added), the flame of B (right) and the scroll bar at the far right (the own scroll bar of the text is never shown: the one of the ruler drives the same pane). The rulers exist whatever the file; they draw nothing without geometry (see #refreshFlames)."
+
+	| widget typeNameBlock |
+	widget := self textWidget.
+	widget ifNil: [ ^ self ].
+	typeNameBlock := [ :entity |
+	                 entity ifNotNil: [
+		                 MMCTypeName ofClass: entity class ] ].
+	flameRulerA := MMCComparisonFlameRulerA new.
+	flameRulerA mirrored: true.
+	flameRulerA typeNameBlock: typeNameBlock.
+	flameRulerA onSelect: [ :entity |
+		self flameSelected: entity side: #A ].
+	flameRulerB := MMCFlameRuler new.
+	flameRulerB typeNameBlock: typeNameBlock.
+	flameRulerB onSelect: [ :entity |
+		self flameSelected: entity side: #B ].
+	scrollbarRuler := MMCScrollbarRuler new.
+	widget vScrollbarShowNever.
+	widget withRuler: flameRulerA.
+	widget withRuler: flameRulerB.
+	widget withRuler: scrollbarRuler.
+	self refreshFlames
 ]
 
 { #category : 'initialization' }
@@ -572,12 +735,6 @@ MMCComparisonPresenter >> installSortingStrategiesOn: aTableMorph [
 							 onSort: [ :direction |
 								 self filesSortedBy: key direction: direction ];
 							 yourself) ] ]
-]
-
-{ #category : 'accessing' }
-MMCComparisonPresenter >> layersPresenter [
-
-	^ layersPresenter
 ]
 
 { #category : 'accessing' }
@@ -605,32 +762,20 @@ MMCComparisonPresenter >> namePresenter [
 ]
 
 { #category : 'accessing' }
-MMCComparisonPresenter >> nextButton [
+MMCComparisonPresenter >> navigationAPresenter [
 
-	^ nextButton
+	^ navigationAPresenter
 ]
 
 { #category : 'accessing' }
-MMCComparisonPresenter >> notebookPresenter [
+MMCComparisonPresenter >> navigationBPresenter [
 
-	^ notebookPresenter
+	^ navigationBPresenter
 ]
 
-{ #category : 'accessing' }
-MMCComparisonPresenter >> positionPresenter [
-
-	^ positionPresenter
-]
-
-{ #category : 'accessing' }
-MMCComparisonPresenter >> previousButton [
-
-	^ previousButton
-]
-
-{ #category : 'updating' }
+{ #category : 'refreshing' }
 MMCComparisonPresenter >> refreshFile [
-	"Show the selected file: clear the decorations BEFORE changing the text (quadratic otherwise), then the text, the highlights, the legend, the zones and the navigation."
+	"Show the selected file: clear the decorations BEFORE changing the text (quadratic otherwise), then the text, the highlights, the legend, the zones, the navigations of the two models and the flames; the infos window, when open, follows."
 
 	self clearDecorators.
 	textPresenter text: self fileText.
@@ -639,36 +784,56 @@ MMCComparisonPresenter >> refreshFile [
 	self buildLegend.
 	self applyDecorators.
 	self refreshZones.
-	self refreshNavigation
+	self refreshNavigations.
+	self refreshFlames.
+	self refreshInfos
 ]
 
-{ #category : 'updating' }
+{ #category : 'flames' }
+MMCComparisonPresenter >> refreshFlames [
+	"Give the flames the geometry of the selected file on each side, only when the texts of A and B are identical (else no flame: see #flamesNote). Same palette for both sides (built on the types of both) so that a type has the same color on A and on B."
+
+	| consistent palette |
+	flameRulerA ifNil: [ ^ self ].
+	consistent := state textsAreConsistent.
+	consistent ifFalse: [
+			flameRulerA geometry: nil.
+			flameRulerB geometry: nil.
+			^ self ].
+	palette := self flamePalette.
+	flameRulerA geometry: (self geometryOfSide: #A palette: palette).
+	flameRulerB geometry: (self geometryOfSide: #B palette: palette)
+]
+
+{ #category : 'refreshing' }
 MMCComparisonPresenter >> refreshHighlights [
-	"Rebuild the highlights of the current file (after a theme change); the text is not changed."
+	"Rebuild the highlights and the flame colors of the current file (after a theme change); the text is not changed."
 
 	self clearDecorators.
 	self buildDecorators.
 	self buildLegend.
-	self applyDecorators
+	self applyDecorators.
+	self refreshFlames
 ]
 
-{ #category : 'updating' }
-MMCComparisonPresenter >> refreshNavigation [
-	"Buttons, position label, selected zone in the list and in the text."
+{ #category : 'infos' }
+MMCComparisonPresenter >> refreshInfos [
+	"The selected file changed: the infos (zones) follow, when the presenter exists."
 
-	| navigator |
-	navigator := state navigator.
-	previousButton enabled: navigator canGoPrevious.
-	nextButton enabled: navigator canGoNext.
-	positionPresenter label: navigator positionText.
-	isRefreshing := true.
-	[
-		navigator currentZone
-			ifNil: [ zonesPresenter unselectAll ]
-			ifNotNil: [ :zone | zonesPresenter selectItem: zone ] ] ensure: [
-		isRefreshing := false ].
-	navigator selectionInterval ifNotNil: [ :interval |
-		textPresenter selectionInterval: interval ]
+	infosPresenter ifNotNil: [ :each | each refresh ]
+]
+
+{ #category : 'refreshing' }
+MMCComparisonPresenter >> refreshNavigations [
+	"Feed the two navigation trees with the navigators of the selected file (the empty message tells why a tree is empty)."
+
+	{
+		(navigationAPresenter -> #A).
+		(navigationBPresenter -> #B) } do: [ :each |
+			each key emptyMessage: (self emptyMessageForSide: each value).
+			each key navigator: (state navigatorFor: each value) ].
+	flameRulerA ifNotNil: [ :ruler | ruler emphasizedEntity: nil ].
+	flameRulerB ifNotNil: [ :ruler | ruler emphasizedEntity: nil ]
 ]
 
 { #category : 'updating' }
@@ -695,13 +860,30 @@ MMCComparisonPresenter >> refreshRows [
 	self refreshFile
 ]
 
-{ #category : 'updating' }
+{ #category : 'refreshing' }
+MMCComparisonPresenter >> refreshZoneSelection [
+	"Select the current zone of the navigator in the compact list (nothing when none) and, when there is one, its interval in the text."
+
+	| index |
+	index := state zoneIndexOfCurrent.
+	isRefreshing := true.
+	[
+		index = 0
+			ifTrue: [ compactZonesPresenter unselectAll ]
+			ifFalse: [ compactZonesPresenter selectIndex: index ] ] ensure: [
+		isRefreshing := false ].
+	state selectionInterval ifNotNil: [ :interval |
+		self showInterval: interval ]
+]
+
+{ #category : 'refreshing' }
 MMCComparisonPresenter >> refreshZones [
-	"List the zones of the navigator (those of the selected type, when one is set)."
+	"List the zones of the navigator (those of the selected type, when one is set) in the compact list, and select the current one."
 
 	isRefreshing := true.
-	[ zonesPresenter items: state navigator zones ] ensure: [
-		isRefreshing := false ]
+	[ compactZonesPresenter items: state zoneRows ] ensure: [
+		isRefreshing := false ].
+	self refreshZoneSelection
 ]
 
 { #category : 'actions' }
@@ -787,6 +969,34 @@ MMCComparisonPresenter >> setModelBeforeInitialization: aCoverageComparison [
 	isRefreshing := false
 ]
 
+{ #category : 'infos' }
+MMCComparisonPresenter >> showInfos [
+	"Open the infos window, or reuse it when it is already open. Answer the window presenter."
+
+	(infosWindow notNil and: [ infosWindow isOpen ]) ifTrue: [
+		^ infosWindow ].
+	infosWindow := self infosPresenter asWindow.
+	infosWindow
+		title: 'Comparison infos';
+		initialExtent: (MMCFontMetrics scaledExtent: 900 @ 600);
+		whenClosedDo: [
+				infosWindow := nil.
+				infosPresenter := nil ].
+	infosWindow open.
+	^ infosWindow
+]
+
+{ #category : 'text' }
+MMCComparisonPresenter >> showInterval: anInterval [
+	"Select anInterval (inclusive characters) in the shared text and scroll to it. The text does not notify any presenter: nothing feeds back."
+
+	textPresenter selectionInterval: anInterval.
+	self textWidget ifNotNil: [ :widget |
+			[ widget scrollPane scrollSelectionIntoView ]
+				on: Error
+				do: [ :error | "no layout yet: nothing to scroll" ] ]
+]
+
 { #category : 'actions' }
 MMCComparisonPresenter >> sortFilesBy: aColumnSymbol ascending: aBoolean [
 	"Sort the tree of the files on aColumnSymbol (#file #ratioA ... #depthA #depthB), inside each folder. Nil keys are last in both directions."
@@ -803,33 +1013,24 @@ MMCComparisonPresenter >> state [
 	^ state
 ]
 
-{ #category : 'initialization' }
-MMCComparisonPresenter >> textColumnLayout [
-	"Toolbar, text of the file and legend line."
-
-	^ SpBoxLayout newTopToBottom
-		  add: (SpBoxLayout newLeftToRight
-				   add: previousButton
-				   width: (MMCFontMetrics buttonWidthFor: 'Previous' minimum: 80);
-				   add: nextButton
-				   width: (MMCFontMetrics buttonWidthFor: 'Next' minimum: 80);
-				   add: positionPresenter;
-				   yourself)
-		  height: MMCFontMetrics lineHeight * 2;
-		  add: (self titled: 'Source text' around: textPresenter);
-		  add: legendPresenter height: MMCFontMetrics lineHeight * 2;
-		  yourself
-]
-
 { #category : 'accessing' }
 MMCComparisonPresenter >> textPresenter [
 
 	^ textPresenter
 ]
 
-{ #category : 'updating' }
+{ #category : 'text' }
+MMCComparisonPresenter >> textWidget [
+	"The Rubric widget of the text, nil while it is not built."
+
+	^ textPresenter hasAdapter
+		  ifTrue: [ textPresenter adapter widget ]
+		  ifFalse: [ nil ]
+]
+
+{ #category : 'text' }
 MMCComparisonPresenter >> textWidgetBuilt [
-	"The text widget exists: when the theme is not forced take the one of its background, then put the decorations."
+	"The text widget exists: when the theme is not forced take the one of its background, then put the decorations, the flames and the scroll bar."
 
 	themeIsForced ifFalse: [
 			| detected |
@@ -838,7 +1039,8 @@ MMCComparisonPresenter >> textWidgetBuilt [
 					theme := detected.
 					self buildDecorators.
 					self buildLegend ] ].
-	self applyDecorators
+	self applyDecorators.
+	self installRulers
 ]
 
 { #category : 'theme' }
@@ -873,12 +1075,6 @@ MMCComparisonPresenter >> typePresenter [
 	^ typePresenter
 ]
 
-{ #category : 'accessing' }
-MMCComparisonPresenter >> typesPresenter [
-
-	^ typesPresenter
-]
-
 { #category : 'theme' }
 MMCComparisonPresenter >> validateTheme: aSymbol [
 
@@ -886,10 +1082,15 @@ MMCComparisonPresenter >> validateTheme: aSymbol [
 		self error: 'Unknown theme ' , aSymbol printString ]
 ]
 
-{ #category : 'accessing' }
-MMCComparisonPresenter >> warningsPresenter [
+{ #category : 'flames' }
+MMCComparisonPresenter >> viewportHeight [
+	"Height of the text widget once displayed, else a default."
 
-	^ warningsPresenter
+	| widget |
+	widget := self textWidget.
+	^ (widget notNil and: [ widget height > 50 ])
+		  ifTrue: [ widget height ]
+		  ifFalse: [ 600 ]
 ]
 
 { #category : 'updating' }
@@ -909,17 +1110,11 @@ MMCComparisonPresenter >> windowTitle [
 	  , comparison labelB
 ]
 
-{ #category : 'actions' }
-MMCComparisonPresenter >> zoneSelectionChangedTo: aZoneOrNil [
-	"The user clicked a zone: select it in the navigator and in the text."
+{ #category : 'refreshing' }
+MMCComparisonPresenter >> zoneSelectionChangedTo: aZoneRowOrNil [
+	"The user clicked a zone of the compact list: select it in the navigator and its interval in the text."
 
-	(isRefreshing or: [ aZoneOrNil isNil ]) ifTrue: [ ^ self ].
-	state navigator selectZone: aZoneOrNil.
-	self refreshNavigation
-]
-
-{ #category : 'accessing' }
-MMCComparisonPresenter >> zonesPresenter [
-
-	^ zonesPresenter
+	(isRefreshing or: [ aZoneRowOrNil isNil ]) ifTrue: [ ^ self ].
+	(state selectZoneAt: aZoneRowOrNil index) ifNotNil: [ :interval |
+		self showInterval: interval ]
 ]

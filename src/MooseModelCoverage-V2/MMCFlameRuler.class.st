@@ -27,7 +27,8 @@ Class {
 		'dragging',
 		'grabOffset',
 		'columnIndex',
-		'labelCacheFont'
+		'labelCacheFont',
+		'mirrored'
 	],
 	#category : 'MooseModelCoverage-V2',
 	#package : 'MooseModelCoverage-V2'
@@ -121,14 +122,19 @@ MMCFlameRuler >> boundsOf: aFrame [
 	^ self boundsOf: aFrame firstLine: range first lastLine: range last
 ]
 
-{ #category : 'alignment' }
+{ #category : 'geometry' }
 MMCFlameRuler >> boundsOf: aFrame firstLine: aFirstLine lastLine: aLastLine [
 	"The screen rectangle of aFrame whose paragraph lines are aFirstLine to aLastLine (see #boundsOf:). The text must be laid out."
 
 	| left width |
 	width := self columnWidth.
-	left := self bounds left + self horizontalPadding
-	        + (aFrame column - 1 * width).
+	left := MMCFlameLayout
+		        leftOfColumn: aFrame column
+		        width: width
+		        padding: self horizontalPadding
+		        from: self bounds left
+		        right: self bounds right
+		        mirrored: self isMirrored.
 	^ (left @ (spansLines at: aFirstLine) top corner:
 		   left + width @ (spansLines at: aLastLine) bottom) translateBy:
 		  self scrollShift
@@ -415,14 +421,19 @@ MMCFlameRuler >> flameFraction: aNumberOrNil [
 	self changed
 ]
 
-{ #category : 'events' }
+{ #category : 'geometry' }
 MMCFlameRuler >> frameAtPoint: aPoint [
 	"Answer the frame under aPoint (screen coordinates), or nil: the one of the column of the point covering its line, the one starting last (the top one). Binary search, whatever the number of frames."
 
 	| column data line frames firsts lasts low high i |
 	layout ifNil: [ ^ nil ].
-	column := aPoint x - self bounds left - self horizontalPadding
-	          // self columnWidth + 1.
+	column := MMCFlameLayout
+		          columnAtX: aPoint x
+		          width: self columnWidth
+		          padding: self horizontalPadding
+		          from: self bounds left
+		          right: self bounds right
+		          mirrored: self isMirrored.
 	(column between: 1 and: layout columnCount) ifFalse: [ ^ nil ].
 	self currentSpans ifNil: [ ^ nil ].
 	data := self columnIndex ifNil: [ ^ nil ].
@@ -596,6 +607,13 @@ MMCFlameRuler >> isDraggingHandle [
 	^ dragging == true
 ]
 
+{ #category : 'mirroring' }
+MMCFlameRuler >> isMirrored [
+	"Is the diagram the mirror image of the normal one (on the left of the text)?"
+
+	^ mirrored == true
+]
+
 { #category : 'handle' }
 MMCFlameRuler >> isOverResizeHandle: aPoint [
 	"Is aPoint (world coordinates) inside the resize handle?"
@@ -684,6 +702,14 @@ MMCFlameRuler >> minimumColumnWidth [
 	"Narrowest column (see MMCFlameLayout class>>minimumColumnWidth)."
 
 	^ MMCFlameLayout minimumColumnWidth
+]
+
+{ #category : 'mirroring' }
+MMCFlameRuler >> mirrored: aBoolean [
+	"Mirrored: the ruler is on the left of the text, the columns grow to the left from the edge next to the text, and the handle is on that edge (mirror image of the normal mode). To be set before the ruler is added to the text morph (the side is read when it is laid out)."
+
+	mirrored := aBoolean == true.
+	self changed
 ]
 
 { #category : 'events' }
@@ -808,23 +834,33 @@ MMCFlameRuler >> resetFraction [
 	self flameFraction: nil
 ]
 
-{ #category : 'handle' }
+{ #category : 'geometry' }
 MMCFlameRuler >> resizeHandleBounds [
-	"The rectangle (world coordinates) of the handle: a vertical band at the left edge of the ruler, between the text and the rectangles, as high as the ruler."
+	"The rectangle (world coordinates) of the handle: a vertical band at the edge of the ruler next to the text (the left one, or the right one when mirrored), between the text and the rectangles, as high as the ruler."
 
-	^ self bounds topLeft extent: self handleWidth @ self bounds height
+	| bnds |
+	bnds := self bounds.
+	^ self isMirrored
+		  ifTrue: [
+		  bnds right - self handleWidth @ bnds top corner: bnds bottomRight ]
+		  ifFalse: [ bnds topLeft extent: self handleWidth @ bnds height ]
 ]
 
-{ #category : 'handle' }
+{ #category : 'geometry' }
 MMCFlameRuler >> resizeTo: aPoint [
-	"Move the handle under aPoint (world coordinates): the diagram gets the share of the widget on the right of aPoint (bounded; the text keeps at least 150 px). During a drag, the point of the handle grabbed by the mouse stays under it (no jump at the first move). Only the ruler and the text are laid out again. Nothing before the first layout."
+	"Move the handle under aPoint (world coordinates): the diagram gets the share of the widget between the handle and its outer edge (on the right of aPoint, or on its left when mirrored), bounded; the text keeps at least 150 px. During a drag, the point of the handle grabbed by the mouse stays under it (no jump at the first move). Only the ruler and the text are laid out again. Nothing before the first layout."
 
+	| handleLeft |
 	widgetBounds ifNil: [ ^ self ].
+	handleLeft := aPoint x - (grabOffset ifNil: [ 0 ]).
 	self flameFraction: (MMCFlameLayout
-			 fractionForHandleX: aPoint x - (grabOffset ifNil: [ 0 ])
+			 handleFractionForX: (self isMirrored
+					  ifTrue: [ handleLeft + self handleWidth ]
+					  ifFalse: [ handleLeft ])
 			 widgetLeft: widgetBounds left
 			 widgetRight: widgetBounds right
-			 textMinimum: (MMCFontMetrics scaled: 150))
+			 textMinimum: (MMCFontMetrics scaled: 150)
+			 mirrored: self isMirrored)
 ]
 
 { #category : 'handle' }
@@ -870,18 +906,22 @@ MMCFlameRuler >> showBalloon: msgString hand: aHand [
 	super showBalloon: msgString hand: aHand
 ]
 
-{ #category : 'handle' }
+{ #category : 'geometry' }
 MMCFlameRuler >> showResizeCursorOn: aHand [
 	"The horizontal resize cursor while the mouse is over the handle (or while it is dragged)."
 
-	aHand showTemporaryCursor: (Cursor resizeForEdge: #left)
+	aHand showTemporaryCursor: (Cursor resizeForEdge: (self isMirrored
+				  ifTrue: [ #right ]
+				  ifFalse: [ #left ]))
 ]
 
-{ #category : 'accessing' }
+{ #category : 'geometry' }
 MMCFlameRuler >> side [
-	"The diagram is on the right of the text."
+	"The diagram is on the right of the text, on its left when mirrored."
 
-	^ #right
+	^ self isMirrored
+		  ifTrue: [ #left ]
+		  ifFalse: [ #right ]
 ]
 
 { #category : 'cursor' }
@@ -922,13 +962,15 @@ MMCFlameRuler >> typeNameOfEntity: anEntity [
 		  do: [ :error | anEntity class name ]
 ]
 
-{ #category : 'alignment' }
+{ #category : 'geometry' }
 MMCFlameRuler >> verticalSeparatorBounds [
-	"The separator is on the left edge of the diagram (the text is on its left)."
+	"The separator is on the edge of the diagram next to the text: its left edge, or its right edge when mirrored."
 
 	| bnds |
 	bnds := self bounds.
-	^ bnds topLeft corner: bnds bottomLeft + (1 @ 0)
+	^ self isMirrored
+		  ifTrue: [ bnds topRight - (1 @ 0) corner: bnds bottomRight ]
+		  ifFalse: [ bnds topLeft corner: bnds bottomLeft + (1 @ 0) ]
 ]
 
 { #category : 'alignment' }

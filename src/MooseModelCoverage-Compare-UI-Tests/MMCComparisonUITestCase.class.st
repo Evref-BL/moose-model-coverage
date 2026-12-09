@@ -17,6 +17,41 @@ MMCComparisonUITestCase >> addGoneFile [
 ]
 
 { #category : 'fixtures' }
+MMCComparisonUITestCase >> addNestedFile [
+	"n.java (abcdefghij): A Class 1-10 containing Method 3-8 containing Attribute 4-5, plus Interface 9-10 and Enum 9-10 (equal sizes, Enum created last); B Class 1-10 only."
+
+	self
+		addTypedFile: 'n.java'
+		text: 'abcdefghij'
+		regionsA: {
+				{
+					FamixJavaClass.
+					1.
+					10 }.
+				{
+					FamixJavaMethod.
+					3.
+					8 }.
+				{
+					FamixJavaAttribute.
+					4.
+					5 }.
+				{
+					FamixJavaInterface.
+					9.
+					10 }.
+				{
+					FamixJavaEnum.
+					9.
+					10 } }
+		regionsB: { {
+				FamixJavaClass.
+				1.
+				10 } }.
+	self addGoneFile
+]
+
+{ #category : 'fixtures' }
 MMCComparisonUITestCase >> addTreeFiles [
 	"Four files in sub folders (every file computed by computedTreeComparison). a/F1.java: abcdefghij, A Method 1-6, B Method 1-3 + Attribute 8-9 (divergence 5, depth A 1, B 1). a/b/F2.java: abcd, A Class 1-4 + Interface 1-4, B Class 1-4 (divergence 0, depth A 2, B 1). G.java: abcdefghij, A Method 1-6, B Method 1-3 (divergence 3, depth A 1, B 1). gone.txt is on no disk (unreadable, depths nil). Ranking: F1, G, F2, gone.txt."
 
@@ -64,6 +99,17 @@ MMCComparisonUITestCase >> addTreeFiles [
 				1.
 				3 } }.
 	self addGoneFile
+]
+
+{ #category : 'fixtures' }
+MMCComparisonUITestCase >> computedNestedComparison [
+	"The comparison of addNestedFile (and gone.txt), every file computed."
+
+	| comparison |
+	self addNestedFile.
+	comparison := self comparison.
+	comparison computeAll.
+	^ comparison
 ]
 
 { #category : 'fixtures' }

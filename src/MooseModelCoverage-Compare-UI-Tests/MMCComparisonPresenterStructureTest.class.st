@@ -9,15 +9,44 @@ Class {
 }
 
 { #category : 'tests' }
-MMCComparisonPresenterStructureTest >> testBannerSummarizesTheComparison [
+MMCComparisonPresenterStructureTest >> testBannerPointsToTheWarningsOfTheInfos [
+	"gone.txt (excluded) gives two warnings: the slim banner only points to the Warnings tab of the infos."
 
-	| lines |
-	lines := self typedPresenter bannerLines.
+	| presenter |
+	presenter := self presenterOn:
+		             self computedTypedComparisonWithGoneFile.
+	self
+		assert: presenter bannerLines last
+		equals: '2 warning(s): see Infos (Warnings tab)'.
+	self assert: presenter bannerLines size equals: 2
+]
+
+{ #category : 'tests' }
+MMCComparisonPresenterStructureTest >> testBannerSummarizesTheComparison [
+	"The slim banner of a comparable comparison is the verdict only; the summary (verdict, details, files) is the one of the infos presenter."
+
+	| presenter lines |
+	presenter := self typedPresenter.
+	self
+		assert: presenter bannerLines asArray
+		equals: #( 'Comparison of noname (A) and noname (B)' ).
+	lines := presenter infosPresenter summaryLines.
 	self assert: lines size equals: 4.
 	self
 		assert: lines last
 		equals:
 		'Files: 3 common, 0 only in A, 0 only in B, 0 excluded, 2 divergent'
+]
+
+{ #category : 'tests' }
+MMCComparisonPresenterStructureTest >> testCompactZonesStartWithoutSelection [
+	"No zone is current at the start: nothing is selected in the compact list (zone index 0)."
+
+	| presenter |
+	presenter := self typedPresenter.
+	self assert: presenter state zoneIndexOfCurrent equals: 0.
+	self assert: presenter compactZonesPresenter selection isEmpty.
+	self assert: presenter compactZonesPresenter items size equals: 6
 ]
 
 { #category : 'tests' }
@@ -35,30 +64,31 @@ MMCComparisonPresenterStructureTest >> testEveryWidgetAccessorAnswersItsWidget [
 	self
 		assert: presenter namePresenter class
 		equals: SpTextInputFieldPresenter.
-	self assert: presenter filesPresenter class equals: SpTreeTablePresenter.
-	self assert: presenter previousButton class equals: SpButtonPresenter.
-	self assert: presenter nextButton class equals: SpButtonPresenter.
 	self
-		assert: presenter positionPresenter class
-		equals: SpLabelPresenter.
+		assert: presenter filesPresenter class
+		equals: SpTreeTablePresenter.
+	self assert: presenter infosButton class equals: SpButtonPresenter.
+	self
+		assert: presenter navigationAPresenter class
+		equals: MMCModelNavigationPresenter.
+	self
+		assert: presenter navigationBPresenter class
+		equals: MMCModelNavigationPresenter.
 	self assert: presenter textPresenter class equals: SpTextPresenter.
 	self assert: presenter legendPresenter class equals: SpTextPresenter.
 	self
-		assert: presenter notebookPresenter class
-		equals: SpNotebookPresenter.
-	self assert: presenter zonesPresenter class equals: SpListPresenter.
-	self assert: presenter typesPresenter class equals: SpTablePresenter.
-	self assert: presenter layersPresenter class equals: SpTablePresenter.
-	self
-		assert: presenter warningsPresenter class
-		equals: SpListPresenter
+		assert: presenter compactZonesPresenter class
+		equals: SpListPresenter.
+	self assert: presenter flameRulerA isNil.
+	self assert: presenter flameRulerB isNil.
+	self assert: presenter infosWindow isNil
 ]
 
 { #category : 'tests' }
 MMCComparisonPresenterStructureTest >> testExcludedFileIsListedUnderTheExcludedModeOnly [
 
 	| presenter |
-	presenter := MMCComparisonPresenter forComparison:
+	presenter := self presenterOn:
 		             self computedTypedComparisonWithGoneFile.
 	self
 		assert: (self rowNamesOf: presenter) asArray
@@ -69,7 +99,9 @@ MMCComparisonPresenterStructureTest >> testExcludedFileIsListedUnderTheExcludedM
 		equals: #( 'gone.txt' ).
 	self assert: (self selectedNameOf: presenter) isNil.
 	self assert: presenter textPresenter text asString equals: ''.
-	self assert: presenter warningsPresenter items size equals: 2
+	self
+		assert: presenter infosPresenter warningsPresenter items size
+		equals: 2
 ]
 
 { #category : 'tests' }
@@ -95,18 +127,23 @@ MMCComparisonPresenterStructureTest >> testFirstRankedFileIsSelected [
 { #category : 'tests' }
 MMCComparisonPresenterStructureTest >> testIncomparableComparisonDisablesFiltersTablesAndButtons [
 
-	| presenter |
+	| presenter infos |
 	presenter := self incomparablePresenter.
 	{
 		presenter modePresenter.
 		presenter typePresenter.
 		presenter namePresenter.
 		presenter filesPresenter.
-		presenter previousButton.
-		presenter nextButton.
-		presenter zonesPresenter.
-		presenter typesPresenter.
-		presenter layersPresenter } do: [ :each | self deny: each isEnabled ]
+		presenter infosButton.
+		presenter compactZonesPresenter.
+		presenter navigationAPresenter treePresenter.
+		presenter navigationBPresenter treePresenter } do: [ :each |
+		self deny: each isEnabled ].
+	infos := presenter infosPresenter.
+	{
+		infos zonesPresenter.
+		infos typesPresenter.
+		infos layersPresenter } do: [ :each | self deny: each isEnabled ]
 ]
 
 { #category : 'tests' }
@@ -126,42 +163,72 @@ MMCComparisonPresenterStructureTest >> testIncomparableComparisonIgnoresActionsW
 	| presenter |
 	presenter := self incomparablePresenter.
 	presenter
-		goNext;
-		goPrevious;
 		filterChanged;
 		typeChanged;
 		refreshRows;
-		refreshHighlights.
+		refreshHighlights;
+		refreshZones;
+		refreshNavigations;
+		refreshFlames;
+		refreshInfos;
+		closeInfos.
 	presenter fileSelectionChangedTo: nil.
+	presenter zoneSelectionChangedTo: nil.
+	presenter entitySelected: nil side: #A.
+	presenter entitySelected: nil side: #B.
+	presenter flameSelected: nil side: #A.
 	self assert: presenter fileRoots isEmpty.
 	self assert: presenter filesPresenter roots isEmpty.
-	self assert: presenter positionPresenter label equals: 'no zone'
+	self assert: presenter compactZonesPresenter items isEmpty.
+	self assert: presenter compactZonesPresenter selection isEmpty.
+	self assert: presenter navigationAPresenter selectedEntity isNil.
+	self assert: presenter navigationBPresenter selectedEntity isNil
 ]
 
 { #category : 'tests' }
 MMCComparisonPresenterStructureTest >> testIncomparableComparisonShowsTheBannerOnly [
 
-	| presenter |
+	| presenter infos |
 	presenter := self incomparablePresenter.
 	self deny: presenter comparison isComparable.
 	self assert:
 		(presenter bannerLines first beginsWith: 'Comparison impossible: ').
 	self assert: presenter fileRoots isEmpty.
 	self assert: presenter filesPresenter roots isEmpty.
-	self assert: presenter typesPresenter items isEmpty.
-	self assert: presenter layersPresenter items isEmpty.
-	self assert: presenter zonesPresenter items isEmpty.
+	self assert: presenter compactZonesPresenter items isEmpty.
+	self assert:
+		presenter navigationAPresenter treePresenter roots isEmpty.
+	self assert:
+		presenter navigationBPresenter treePresenter roots isEmpty.
 	self assert: presenter textPresenter text asString equals: ''.
 	self assert: presenter decorators isEmpty.
 	self assert: presenter legendDecorators isEmpty.
-	self assert: presenter positionPresenter label equals: 'no zone'
+	self assert: presenter flamesNote isNil.
+	infos := presenter infosPresenter.
+	self assert: infos typesPresenter items isEmpty.
+	self assert: infos layersPresenter items isEmpty.
+	self assert: infos zonesPresenter items isEmpty
+]
+
+{ #category : 'tests' }
+MMCComparisonPresenterStructureTest >> testInfosPresenterAnswersItsWidgetsWithoutOpeningAWindow [
+
+	| presenter infos before |
+	presenter := self typedPresenter.
+	before := World ifNotNil: [ self windowCount ].
+	infos := presenter infosPresenter.
+	self assert: infos class equals: MMCComparisonInfosPresenter.
+	self assert: presenter infosPresenter == infos.
+	self assert: infos state == presenter state.
+	self assert: presenter infosWindow isNil.
+	before ifNotNil: [ self assert: self windowCount equals: before ]
 ]
 
 { #category : 'tests' }
 MMCComparisonPresenterStructureTest >> testLayersTabHasTheEightMetrics [
 
 	| rows |
-	rows := self typedPresenter layersPresenter items.
+	rows := self typedPresenter infosPresenter layersPresenter items.
 	self assert: rows size equals: 8.
 	self assert: rows first key equals: 'Surface A'.
 	self assert: rows first value equals: '45'.
@@ -192,16 +259,6 @@ MMCComparisonPresenterStructureTest >> testModeIsAllAndTypeIsAllTypesAtStart [
 ]
 
 { #category : 'tests' }
-MMCComparisonPresenterStructureTest >> testNavigationStartsWithoutZoneAndOnlyNextIsEnabled [
-
-	| presenter |
-	presenter := self typedPresenter.
-	self assert: presenter positionPresenter label equals: 'no zone'.
-	self deny: presenter previousButton isEnabled.
-	self assert: presenter nextButton isEnabled
-]
-
-{ #category : 'tests' }
 MMCComparisonPresenterStructureTest >> testNoWindowIsOpenedByForComparison [
 
 	| before |
@@ -216,8 +273,8 @@ MMCComparisonPresenterStructureTest >> testNotebookHasFourPagesZonesTypesLayersW
 
 	self
 		assert:
-			(self typedPresenter notebookPresenter pages collect: [ :each |
-				 each title ]) asArray
+			(self typedPresenter infosPresenter notebookPresenter pages
+				 collect: [ :each | each title ]) asArray
 		equals: #( 'Zones' 'Types' 'Layers' 'Warnings' )
 ]
 
@@ -285,8 +342,8 @@ MMCComparisonPresenterStructureTest >> testTypesTabListsTheFiveTypesOfTheTypedFi
 	presenter := self typedPresenter.
 	self
 		assert:
-			(presenter typesPresenter items collect: [ :each | each typeName ])
-				asArray
+			(presenter infosPresenter typesPresenter items collect: [ :each |
+				 each typeName ]) asArray
 		equals: #( 'Class' 'Method' 'Attribute' 'Enum' 'Interface' ).
 	self
 		assert: presenter typePresenter items asArray
@@ -303,15 +360,20 @@ MMCComparisonPresenterStructureTest >> testWindowTitleNamesBothModels [
 
 { #category : 'tests' }
 MMCComparisonPresenterStructureTest >> testZonesTabListsTheSixSignificantZonesOfTheFirstFile [
-	"Raw only A 5-6, 8-13, 20-21, 24-27 and only B 14-19, 28, 33-36; trimmed of their blanks: A 5-5, 8-13, 20-21, 25-27, B 14-17, 34-35 (28 is blank)."
+	"Raw only A 5-6, 8-13, 20-21, 24-27 and only B 14-19, 28, 33-36; trimmed of their blanks: A 5-5, 8-13, 20-21, 25-27, B 14-17, 34-35 (28 is blank). The compact list of the main window shows the same six zones."
 
-	| zones |
-	zones := self typedPresenter zonesPresenter items.
+	| presenter zones |
+	presenter := self typedPresenter.
+	zones := presenter infosPresenter zonesPresenter items.
 	self assert: zones size equals: 6.
 	self
 		assert: (zones collect: [ :each | each interval first ]) asArray
 		equals: #( 5 8 14 20 25 34 ).
 	self
 		assert: (zones collect: [ :each | each interval last ]) asArray
-		equals: #( 5 13 17 21 27 35 )
+		equals: #( 5 13 17 21 27 35 ).
+	self
+		assert: (presenter compactZonesPresenter items collect: [ :each |
+				 each zone interval first ]) asArray
+		equals: #( 5 8 14 20 25 34 )
 ]

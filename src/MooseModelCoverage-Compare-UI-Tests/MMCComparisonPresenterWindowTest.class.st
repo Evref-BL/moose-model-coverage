@@ -32,7 +32,7 @@ MMCComparisonPresenterWindowTest >> testChoosingATypeRestrictsFilesAndZones [
 			self
 				assert: (self rowNamesOf: presenter) asArray
 				equals: #( 'f1.txt' ).
-			self assert: presenter zonesPresenter items size equals: 3 ]
+			self assert: presenter compactZonesPresenter items size equals: 3 ]
 ]
 
 { #category : 'tests' }
@@ -48,20 +48,27 @@ MMCComparisonPresenterWindowTest >> testChoosingTheModeFiltersTheFiles [
 ]
 
 { #category : 'tests' }
-MMCComparisonPresenterWindowTest >> testClickingNextAndPreviousWalksTheZones [
+MMCComparisonPresenterWindowTest >> testClickingTheZonesOfTheCompactListWalksTheZones [
+	"Formerly the next / previous buttons: the zones of the second file are now walked by selecting them in the compact list."
 
 	| presenter |
 	presenter := self typedPresenter.
 	self withOpenWindowOf: presenter do: [ :window |
 			presenter selectNode: (presenter fileNodeNamed: 'f2.txt').
-			presenter nextButton click.
-			self assert: presenter positionPresenter label equals: 'zone 1 / 2'.
-			presenter nextButton click.
-			self assert: presenter positionPresenter label equals: 'zone 2 / 2'.
-			self deny: presenter nextButton isEnabled.
-			presenter previousButton click.
-			self assert: presenter positionPresenter label equals: 'zone 1 / 2'.
-			self deny: presenter previousButton isEnabled ]
+			presenter compactZonesPresenter selectIndex: 1.
+			self
+				assert: presenter state navigator positionText
+				equals: 'zone 1 / 2'.
+			self
+				assert: presenter textPresenter selectionInterval
+				equals: (4 to: 6).
+			presenter compactZonesPresenter selectIndex: 2.
+			self
+				assert: presenter state navigator positionText
+				equals: 'zone 2 / 2'.
+			self
+				assert: presenter textPresenter selectionInterval
+				equals: (8 to: 9) ]
 ]
 
 { #category : 'tests' }
@@ -74,8 +81,10 @@ MMCComparisonPresenterWindowTest >> testIncomparableComparisonOpensItsBannerWith
 				(presenter bannerLines first beginsWith: 'Comparison impossible: ').
 			self assert: presenter fileRoots isEmpty.
 			self assert: presenter textPresenter text asString equals: ''.
-			self deny: presenter nextButton isEnabled.
-			self deny: presenter previousButton isEnabled.
+			self deny: presenter infosButton isEnabled.
+			self deny: presenter compactZonesPresenter isEnabled.
+			self deny: presenter navigationAPresenter treePresenter isEnabled.
+			self deny: presenter navigationBPresenter treePresenter isEnabled.
 			self deny: presenter namePresenter isEnabled ]
 ]
 
@@ -131,8 +140,10 @@ MMCComparisonPresenterWindowTest >> testSelectingAZoneInTheListMovesTheNavigatio
 	| presenter |
 	presenter := self typedPresenter.
 	self withOpenWindowOf: presenter do: [ :window |
-			presenter zonesPresenter selectIndex: 2.
-			self assert: presenter positionPresenter label equals: 'zone 2 / 6'.
+			presenter compactZonesPresenter selectIndex: 2.
+			self
+				assert: presenter state navigator positionText
+				equals: 'zone 2 / 6'.
 			self
 				assert: presenter textPresenter selectionInterval
 				equals: (8 to: 13) ]
