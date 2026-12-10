@@ -273,13 +273,16 @@ MMCComparisonPresenter >> codePanelLayout [
 
 { #category : 'initialization' }
 MMCComparisonPresenter >> columnFor: aKey titled: aTitle [
-	"A string column showing the text of the node for aKey, sorted with the sort key of the node (nodes without value last). The table only sorts the roots; the whole tree is sorted by sortFilesBy:ascending:."
+	"A string column showing the text of the node for aKey, sorted with the sort key of the node (nodes without value last). The table only sorts the roots; the whole tree is sorted by sortFilesBy:ascending:. Its width is set by sizeColumn:forKey:titled:."
 
-	^ SpStringTableColumn new
-		  title: aTitle;
-		  evaluated: [ :node | node textFor: aKey ];
-		  compareFunction: [ :a :b | self row: a sortsBefore: b on: aKey ];
-		  yourself
+	| column |
+	column := SpStringTableColumn new
+		          title: aTitle;
+		          evaluated: [ :node | node textFor: aKey ];
+		          compareFunction: [ :a :b | self row: a sortsBefore: b on: aKey ];
+		          yourself.
+	self sizeColumn: column forKey: aKey titled: aTitle.
+	^ column
 ]
 
 { #category : 'layout' }
@@ -340,7 +343,7 @@ MMCComparisonPresenter >> defaultLayout [
 
 	^ SpBoxLayout newTopToBottom
 		  add: bannerPresenter height: self bannerHeight;
-		  add: self filtersLayout height: MMCFontMetrics lineHeight * 2;
+		  add: self filtersLayout height: self filtersRowHeight;
 		  add: (self titled: 'Files' around: fileTreePresenter)
 		  height: (MMCFontMetrics frameHeightForLines: 7);
 		  add: self columnsLayout;
@@ -505,6 +508,13 @@ MMCComparisonPresenter >> filtersLayout [
 		  add: infosButton
 		  width: (MMCFontMetrics buttonWidthFor: 'Infos' minimum: 80);
 		  yourself
+]
+
+{ #category : 'layout' }
+MMCComparisonPresenter >> filtersRowHeight [
+	"The height of the filters line: ONE text line plus a small scaled padding."
+
+	^ MMCFontMetrics lineHeight + (MMCFontMetrics scaled: 8)
 ]
 
 { #category : 'flames' }
@@ -706,6 +716,16 @@ MMCComparisonPresenter >> legendDecorators [
 MMCComparisonPresenter >> legendPresenter [
 
 	^ legendPresenter
+]
+
+{ #category : 'layout' }
+MMCComparisonPresenter >> metricColumnWidthTitled: aTitle [
+	"A narrow width for a metric column: the widest of its header (with the sort arrow) and of its longest content (a signed percentage in points), plus the cell padding. Computed from the UI font so it follows the display scale."
+
+	| content header |
+	content := (#( '+100.0 pt' '-100.0 pt' '100.0 %' '1000' ) collect: [ :each | MMCFontMetrics textWidth: each ]) max.
+	header := (MMCFontMetrics textWidth: aTitle) + (MMCFontMetrics scaled: 24).
+	^ (content max: header) + (MMCFontMetrics scaled: 12)
 ]
 
 { #category : 'accessing' }
@@ -949,6 +969,18 @@ MMCComparisonPresenter >> showInterval: anInterval [
 	codePanel showInterval: anInterval
 ]
 
+{ #category : 'layout' }
+MMCComparisonPresenter >> sizeColumn: aColumn forKey: aKey titled: aTitle [
+	"The File column (tree and names) stays expandable and takes the remaining space; State has a medium fixed width and every metric column a narrow fixed one."
+
+	aKey = #file ifTrue: [ ^ aColumn beExpandable ].
+	aColumn
+		width: (aKey = #state
+				 ifTrue: [ self stateColumnWidth ]
+				 ifFalse: [ self metricColumnWidthTitled: aTitle ]);
+		beNotExpandable
+]
+
 { #category : 'actions' }
 MMCComparisonPresenter >> sortFilesBy: aColumnSymbol ascending: aBoolean [
 	"Sort the tree of the files on aColumnSymbol (#file #ratioA ... #depthA #depthB), inside each folder. Nil keys are last in both directions."
@@ -963,6 +995,14 @@ MMCComparisonPresenter >> state [
 	"The pure view state (MMCComparisonViewState)."
 
 	^ state
+]
+
+{ #category : 'layout' }
+MMCComparisonPresenter >> stateColumnWidth [
+	"A medium width for the State column, fitting its longest words."
+
+	^ (#( 'State' 'comparable' 'unreadable A' 'unreadable B' 'textsDiffer' ) collect: [ :each | MMCFontMetrics textWidth: each ]) max
+	  + (MMCFontMetrics scaled: 24) + (MMCFontMetrics scaled: 12)
 ]
 
 { #category : 'accessing' }

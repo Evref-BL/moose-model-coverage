@@ -21,6 +21,42 @@ MMCComparisonPresenterLayoutTest >> selectFileNamed: aName in: aPresenter [
 ]
 
 { #category : 'tests' }
+MMCComparisonPresenterLayoutTest >> testColumnWidthsAreNarrowAndFitTheirHeaderAndContent [
+	"The metric columns are as narrow as their header (with the sort arrow) and their widest content allow, the State column fits its words, the File column stays expandable. No window is opened."
+
+	| presenter padding arrow columns metricTitles |
+	presenter := self treePresenter.
+	padding := MMCFontMetrics scaled: 12.
+	arrow := MMCFontMetrics scaled: 24.
+	metricTitles := #( 'Ratio A/B' 'Delta' 'Jaccard' 'Divergence'
+	                   'Depth A/B' ).
+	metricTitles do: [ :title |
+			| width content |
+			width := presenter metricColumnWidthTitled: title.
+			content := (#( '+100.0 pt' '-100.0 pt' '100.0 %' '1000' ) collect: [
+				            :each | MMCFontMetrics textWidth: each ]) max.
+			self assert:
+				width >= ((MMCFontMetrics textWidth: title) + arrow + padding).
+			self assert: width >= (content + padding).
+			self assert: width < (MMCFontMetrics scaled: 130) ].
+	#( 'State' 'comparable' 'unreadable A' 'unreadable B' 'textsDiffer' )
+		do: [ :each |
+				self assert: presenter stateColumnWidth
+					>= ((MMCFontMetrics textWidth: each) + arrow + padding) ].
+	columns := presenter filesPresenter columns.
+	self assert: columns first isExpandable.
+	columns allButFirst do: [ :each |
+			self deny: each isExpandable.
+			self assert: each width > 0 ].
+	columns detect: [ :each | each title = 'State' ] ifFound: [ :state |
+		self assert: state width equals: presenter stateColumnWidth ].
+	columns detect: [ :each | each title = 'Delta' ] ifFound: [ :delta |
+			self
+				assert: delta width
+				equals: (presenter metricColumnWidthTitled: 'Delta') ]
+]
+
+{ #category : 'tests' }
 MMCComparisonPresenterLayoutTest >> testCompactZonesListTheZonesOfTheFirstFile [
 	"a/F1.java abcdefghij: only A 4-6 (Method) and only B 8-9 (Attribute), both on line 1; no zone is selected at start."
 
@@ -89,6 +125,18 @@ MMCComparisonPresenterLayoutTest >> testEntitySelectedSideDirectlySelectsTheFirs
 	self
 		assert: presenter textPresenter selectionInterval
 		equals: (1 to: 6)
+]
+
+{ #category : 'tests' }
+MMCComparisonPresenterLayoutTest >> testFiltersRowHeightIsOneLinePlusPaddingAndCompact [
+	"The filters row height is one line plus scaled padding, and stays smaller than two lines. No window is opened."
+
+	| height |
+	height := self treePresenter filtersRowHeight.
+	self
+		assert: height
+		equals: MMCFontMetrics lineHeight + (MMCFontMetrics scaled: 8).
+	self assert: height < (MMCFontMetrics lineHeight * 2)
 ]
 
 { #category : 'tests' }
