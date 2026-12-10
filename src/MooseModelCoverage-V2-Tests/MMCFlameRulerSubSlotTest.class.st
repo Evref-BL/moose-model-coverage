@@ -205,6 +205,89 @@ MMCFlameRulerSubSlotTest >> testFixtureHasTheExpectedSubSlots [
 ]
 
 { #category : 'tests' }
+MMCFlameRulerSubSlotTest >> testFrameAtPointAnswersTheFrameOnTheFirstPixelRowOfItsBox [
+	"Regression: a line is [top, bottom), top inclusive. The first pixel row of a box lying on a line top answers its frame (it used to answer nil), in both modes. Expectations are computed from the laid out fixture."
+
+	#( false true ) do: [ :mirrored |
+			| ruler m1 m3 lastBottom |
+			ruler := self openRulerMirrored: mirrored.
+			m1 := self boxOf: #m1 in: ruler.
+			m3 := self boxOf: #m3 in: ruler.
+			#( #m1 #m2 #m3 #n1 #n2 #n3 #Class ) do: [ :name |
+					| box |
+					box := self boxOf: name in: ruler.
+					self
+						assert: (ruler frameAtPoint: box topLeft)
+						identicalTo: (self frameNamed: name in: ruler).
+					self
+						assert: (ruler frameAtPoint: box center x @ box top)
+						identicalTo: (self frameNamed: name in: ruler).
+					self
+						assert: (ruler frameAtPoint: box bottomRight - 1)
+						identicalTo: (self frameNamed: name in: ruler).
+					{
+						(box center x @ (box top - 1)).
+						(box center x @ box bottom) } do: [ :point |
+							| expected |
+							expected := ruler layout frames
+								            detect: [ :each |
+								            (ruler boundsOf: each) containsPoint: point ]
+								            ifNone: [ nil ].
+							self assert: (ruler frameAtPoint: point) identicalTo: expected ] ].
+			self assert: (ruler frameAtPoint: m1 center x @ (m1 top - 1)) isNil.
+			self assert: (ruler frameAtPoint: m3 center x @ (m3 top - 1)) isNil.
+			self assert: (ruler frameAtPoint: m3 center x @ m3 bottom) isNil.
+			lastBottom := ruler scrollShift y
+			              + (ruler instVarNamed: 'spansLines') last bottom.
+			self assert: (ruler frameAtPoint: m3 center x @ lastBottom) isNil.
+			self assert:
+				(ruler frameAtPoint: m3 center x @ (lastBottom + 5)) isNil.
+			morph delete.
+			morph := nil ]
+]
+
+{ #category : 'tests' }
+MMCFlameRulerSubSlotTest >> testGroupOutlineEnclosesTheBoxesAndIsNeverAHitTarget [
+	"The dashed outline of m1/m2 and of n1/n2/n3 encloses their boxes and spans the column; lone frames have none. Whatever the pixel of the outline (its first row included), the hit test answers the frame whose box contains it, or nil: never something for the outline itself."
+
+	#( false true ) do: [ :mirrored |
+			| ruler |
+			ruler := self openRulerMirrored: mirrored.
+			self assert:
+				(ruler groupOutlineBoundsOf: (self frameNamed: #m3 in: ruler))
+					isNil.
+			self assert:
+				(ruler groupOutlineBoundsOf: (self frameNamed: #Class in: ruler))
+					isNil.
+			#( #( #m1 #m2 ) #( #n1 #n2 #n3 ) ) do: [ :names |
+					| outline frames |
+					frames := names collect: [ :each |
+						          self frameNamed: each in: ruler ].
+					outline := ruler groupOutlineBoundsOf: frames first.
+					self
+						assert: outline
+						equals: (ruler groupOutlineBoundsOf: frames last).
+					self assert: outline left equals: (ruler columnLeftOf: 2).
+					self assert: outline width equals: ruler columnWidth.
+					names do: [ :each |
+						self assert:
+							(outline containsRect: (self boxOf: each in: ruler)) ].
+					outline top to: outline bottom - 1 do: [ :y |
+							| point expected |
+							point := outline center x @ y.
+							expected := names
+								            detect: [ :each |
+								            (self boxOf: each in: ruler) containsPoint: point ]
+								            ifNone: [ nil ].
+							self
+								assert: (ruler frameAtPoint: point)
+								identicalTo:
+								(expected ifNotNil: [ :name | self frameNamed: name in: ruler ]) ] ].
+			morph delete.
+			morph := nil ]
+]
+
+{ #category : 'tests' }
 MMCFlameRulerSubSlotTest >> testHitTestOnTheLoneFrameIsTheSameAcrossTheWholeColumn [
 
 	| ruler box |
@@ -218,38 +301,48 @@ MMCFlameRulerSubSlotTest >> testHitTestOnTheLoneFrameIsTheSameAcrossTheWholeColu
 
 { #category : 'tests' }
 MMCFlameRulerSubSlotTest >> testHitTestsOfSiblingsInBothModes [
-	"Centre, edges of the sibling boxes, the neighbour column and the outer side of the diagram: the right frame or nil."
+	"The centre of each box answers its frame in both modes, the margin of the line above a lone frame, the gap between stacked siblings and the outer side of the diagram answer nil."
 
 	#( false true ) do: [ :mirrored |
-			| ruler a b y outside |
+			| ruler a b lone outside |
 			ruler := self openRulerMirrored: mirrored.
 			a := self boxOf: #m1 in: ruler.
 			b := self boxOf: #m2 in: ruler.
-			y := a center y.
+			lone := self boxOf: #m3 in: ruler.
+			#( #m1 #m2 #m3 #n1 #n2 #n3 #Class ) do: [ :name |
+					self
+						assert:
+						(ruler frameAtPoint: (self boxOf: name in: ruler) center)
+						identicalTo: (self frameNamed: name in: ruler) ].
+			"The corners of a stacked box, its very first row (topLeft) included: a line is [top, bottom), top inclusive."
 			self
-				assert: (ruler frameAtPoint: a center)
+				assert: (ruler frameAtPoint: a topLeft)
 				identicalTo: (self frameNamed: #m1 in: ruler).
 			self
-				assert: (ruler frameAtPoint: b center)
-				identicalTo: (self frameNamed: #m2 in: ruler).
-			self
-				assert: (ruler frameAtPoint: a left @ y)
+				assert: (ruler frameAtPoint: a bottomRight - 1)
 				identicalTo: (self frameNamed: #m1 in: ruler).
 			self
-				assert: (ruler frameAtPoint: a right - 1 @ y)
-				identicalTo: (self frameNamed: #m1 in: ruler).
-			self
-				assert: (ruler frameAtPoint: b left @ y)
+				assert: (ruler frameAtPoint: b topLeft)
 				identicalTo: (self frameNamed: #m2 in: ruler).
 			self
-				assert: (ruler frameAtPoint: b right - 1 @ y)
+				assert: (ruler frameAtPoint: b bottomRight - 1)
 				identicalTo: (self frameNamed: #m2 in: ruler).
-			"Column 1 (the enclosing Class) is the neighbour on the text side of column 2: outside the siblings' boxes the hit is the Class, and past the diagram nothing."
-			outside := mirrored
-				           ifTrue: [ (a left min: b left) - 1 @ y ]
-				           ifFalse: [ (a right max: b right) @ y ].
-			self assert: (ruler frameAtPoint: outside) isNil.
-			morph delete.
+			self
+				assert: (ruler frameAtPoint: lone topLeft)
+				identicalTo: (self frameNamed: #m3 in: ruler).
+			"The margin freed by the 10 % thinner boxes."
+			a bottom < b top ifTrue: [
+				self assert: (ruler frameAtPoint: a center x @ a bottom) isNil ].
+			self assert:
+				(ruler frameAtPoint: lone center x @ (lone top - 1)) isNil.
+			self assert:
+				(ruler frameAtPoint: lone center x @ lone bottom) isNil.
+			"The outer side of the diagram."
+		outside := mirrored
+			           ifTrue: [ (ruler columnLeftOf: ruler layout columnCount) - 1 ]
+			           ifFalse: [ (ruler columnLeftOf: ruler layout columnCount) + ruler columnWidth ].
+		self assert: (ruler frameAtPoint: outside @ a center y) isNil.
+		morph delete.
 			morph := nil ]
 ]
 
@@ -268,25 +361,66 @@ MMCFlameRulerSubSlotTest >> testHitTestsOfThreeSiblingsOnEveryPixel [
 ]
 
 { #category : 'tests' }
-MMCFlameRulerSubSlotTest >> testMirroredSiblingBoxesAreInReversedOrder [
+MMCFlameRulerSubSlotTest >> testLineIndexBelowResolvesLineBoundariesTopInclusiveBottomExclusive [
+	"UI only (needs the laid out spans of a ruler): lineIndexBelow: answers the first line whose bottom is strictly greater than the number: the top of a line and its last pixel are that line, its bottom is the next line, past the last bottom it is the count + 1."
 
-	| ruler a b |
-	ruler := self openRulerMirrored: true.
-	a := self boxOf: #m1 in: ruler.
-	b := self boxOf: #m2 in: ruler.
-	self assert: b right equals: a left.
-	self deny: (a intersects: b).
-	self
-		assert: (self boxOf: #m3 in: ruler) width
-		equals: ruler columnWidth.
-	self
-		assert: (self boxOf: #n3 in: ruler) left
-		equals: (ruler columnLeftOf: 2)
+	#( false true ) do: [ :mirrored |
+			| ruler lines |
+			ruler := self openRulerMirrored: mirrored.
+			self assert: ruler currentSpans isNotNil.
+			lines := ruler instVarNamed: 'spansLines'.
+			self assert: lines size > 1.
+			lines doWithIndex: [ :line :index |
+					self assert: (ruler lineIndexBelow: line top) equals: index.
+					self
+						assert: (ruler lineIndexBelow: line bottom - 1)
+						equals: index.
+					self
+						assert: (ruler lineIndexBelow: line bottom)
+						equals: index + 1 ].
+			self
+				assert: (ruler lineIndexBelow: lines last bottom + 10)
+				equals: lines size + 1.
+			morph delete.
+			morph := nil ]
 ]
 
 { #category : 'tests' }
-MMCFlameRulerSubSlotTest >> testNamesAreOmittedInTooNarrowSubBoxesAndDrawnInWideEnoughOnes [
-	"The rule (width >= font height + 2) is applied to the sub-box, not to the column: drawn on a form, a name leaves pixels in a wide box and none in a narrow one."
+MMCFlameRulerSubSlotTest >> testMirroredSiblingBoxesKeepTheSameVerticalNumbersAndOnlyTheColumnMoves [
+	"Stacking is along the line axis: the mirroring changes only x (the columns), never the order or the y of the boxes."
+
+	| normal mirrored |
+	normal := Dictionary new.
+	mirrored := Dictionary new.
+	#( false true ) do: [ :isMirrored |
+			| ruler dictionary |
+			ruler := self openRulerMirrored: isMirrored.
+			dictionary := isMirrored
+				              ifTrue: [ mirrored ]
+				              ifFalse: [ normal ].
+			#( #m1 #m2 #m3 #n1 #n2 #n3 #Class ) do: [ :each |
+				dictionary at: each put: (self boxOf: each in: ruler) ].
+			self
+				assert: (dictionary at: #m1) left
+				equals: (dictionary at: #m2) left.
+			self assert: (dictionary at: #m1) top < (dictionary at: #m2) top.
+			self assert: (dictionary at: #n1) top < (dictionary at: #n2) top.
+			self assert: (dictionary at: #n2) top < (dictionary at: #n3) top.
+			self
+				assert: (dictionary at: #n1) left
+				equals: (ruler columnLeftOf: 2).
+			morph delete.
+			morph := nil ].
+	normal keysAndValuesDo: [ :name :box |
+			self assert: (mirrored at: name) top equals: box top.
+			self assert: (mirrored at: name) bottom equals: box bottom.
+			self assert: (mirrored at: name) width equals: box width ].
+	self assert: (mirrored at: #m1) left < (normal at: #m1) left
+]
+
+{ #category : 'tests' }
+MMCFlameRulerSubSlotTest >> testNamesAreOmittedInTooNarrowBoxesAndDrawnInWideEnoughOnes [
+	"The rule (width >= font height + 2) is applied to the box given: drawn on a form, a name leaves pixels in a wide box and none in a narrow one."
 
 	| ruler minimum frame |
 	ruler := self openRulerMirrored: false.
@@ -314,44 +448,28 @@ MMCFlameRulerSubSlotTest >> testNoSpWindowIsLeftOpen [
 ]
 
 { #category : 'tests' }
-MMCFlameRulerSubSlotTest >> testSiblingBoxesAreDisjointAndSideBySideInTheTextOrder [
+MMCFlameRulerSubSlotTest >> testSiblingBoxesAreStackedTopToBottomInTheTextOrder [
+	"m1 and m2 share line 2: same column, same x extent (the whole column), m1 on top, m2 below, never overlapping, each at least one pixel high."
 
 	| ruler a b |
 	ruler := self openRulerMirrored: false.
 	a := self boxOf: #m1 in: ruler.
 	b := self boxOf: #m2 in: ruler.
-	self assert: a right equals: b left.
-	self assert: a left < b left.
-	self assert: a top equals: b top.
-	self assert: a bottom equals: b bottom.
+	self assert: a left equals: b left.
+	self assert: a right equals: b right.
+	self assert: a left equals: (ruler columnLeftOf: 2).
+	self assert: a width equals: ruler columnWidth.
+	self assert: a top < b top.
+	self assert: a bottom <= b top.
+	self assert: a height >= 1.
+	self assert: b height >= 1.
+	self assert: (a height - b height) abs <= 1.
 	self deny: (a intersects: b)
 ]
 
 { #category : 'tests' }
-MMCFlameRulerSubSlotTest >> testSiblingBoxesTileTheColumnBox [
-
-	| ruler left boxes |
-	ruler := self openRulerMirrored: false.
-	left := ruler columnLeftOf: 2.
-	boxes := #( #n1 #n2 #n3 ) collect: [ :each |
-		         self boxOf: each in: ruler ].
-	self assert: boxes first left equals: left.
-	self assert: boxes last right equals: left + ruler columnWidth.
-	boxes allButLast
-		with: boxes allButFirst
-		do: [ :a :b | self assert: a right equals: b left ].
-	boxes doWithIndex: [ :box :index |
-			self assert: box left equals: (MMCFlameLayout
-					 subBoxLeftOf: left
-					 width: ruler columnWidth
-					 slot: index - 1
-					 count: 3
-					 mirrored: false) ]
-]
-
-{ #category : 'tests' }
-MMCFlameRulerSubSlotTest >> testSubBoxesOfTheNarrowColumnAreTooNarrowForANameButTheLoneFrameIsNot [
-	"The name rule is applied to the real box of each frame: the drawing of the name in the sub-box of a sibling leaves pixels exactly when that sub-box is wide enough."
+MMCFlameRulerSubSlotTest >> testStackedSiblingsHaveTheFullColumnWidthForTheirNames [
+	"The name rule (width >= font height + 2) is applied to the real box of each frame: stacked siblings keep the whole column width, like a lone frame, so they are all drawn or all omitted together."
 
 	| ruler minimum |
 	ruler := self openRulerMirrored: false.
@@ -365,9 +483,29 @@ MMCFlameRulerSubSlotTest >> testSubBoxesOfTheNarrowColumnAreTooNarrowForANameBut
 				         width: box width
 				         in: ruler.
 			self assert: drawn > 0 equals: box width >= minimum ].
-	self assert:
-		(self boxOf: #n1 in: ruler) width
-		< (self boxOf: #m3 in: ruler) width
+	self
+		assert: (self boxOf: #n1 in: ruler) width
+		equals: (self boxOf: #m3 in: ruler) width
+]
+
+{ #category : 'tests' }
+MMCFlameRulerSubSlotTest >> testThreeSiblingBoxesAreStackedAndShareTheColumnExtent [
+	"n1 n2 n3 share line 7: three boxes of the column 2, top to bottom in the text order, the same x extent, none overlapping, all inside the line band of the group."
+
+	| ruler boxes outline |
+	ruler := self openRulerMirrored: false.
+	boxes := #( #n1 #n2 #n3 ) collect: [ :each |
+		         self boxOf: each in: ruler ].
+	boxes do: [ :each |
+			self assert: each left equals: (ruler columnLeftOf: 2).
+			self assert: each width equals: ruler columnWidth.
+			self assert: each height >= 1 ].
+	boxes allButLast with: boxes allButFirst do: [ :a :b |
+			self assert: a top < b top.
+			self assert: a bottom <= b top ].
+	outline := ruler groupOutlineBoundsOf:
+		           (self frameNamed: #n1 in: ruler).
+	boxes do: [ :each | self assert: (outline containsRect: each) ]
 ]
 
 { #category : 'tests' }

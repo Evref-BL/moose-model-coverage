@@ -9,20 +9,34 @@ Class {
 }
 
 { #category : 'tests - random' }
-MMCFlameSubSlotTest >> boxOf: aFrame mirrored: aBoolean [
-	"Left -> right of the sub-box of aFrame in a column box 100..160."
+MMCFlameSubSlotTest >> bottomOfFrame: aFrame height: aHeight [
+	"Bottom y (excluded) of the box of the frame: its slice on its last line."
 
-	^ (MMCFlameLayout
-		   subBoxLeftOf: 100
-		   width: 60
-		   slot: aFrame subSlot
-		   count: aFrame subSlotCount
-		   mirrored: aBoolean) -> (MMCFlameLayout
-		   subBoxRightOf: 100
-		   width: 60
-		   slot: aFrame subSlot
-		   count: aFrame subSlotCount
-		   mirrored: aBoolean)
+	^ MMCFlameLayout
+		  subBoxBottomOf: aFrame lastLine - 1 * aHeight
+		  height: aHeight
+		  slot: aFrame lastLineSlot
+		  count: aFrame lastLineCount
+]
+
+{ #category : 'tests - geometry' }
+MMCFlameSubSlotTest >> bottomOfSlot: aSlot count: aCount height: aHeight [
+	"Bottom y (excluded) of the box of a slice of a line [100, 100 + aHeight)."
+
+	^ MMCFlameLayout
+		  subBoxBottomOf: 100
+		  height: aHeight
+		  slot: aSlot
+		  count: aCount
+]
+
+{ #category : 'tests - geometry' }
+MMCFlameSubSlotTest >> boxesOfCount: aCount height: aHeight [
+	"The boxes (top -> bottom) of the slices of a line [100, 100 + aHeight), as an array of associations."
+
+	^ (0 to: aCount - 1) collect: [ :slot |
+			  (self topOfSlot: slot count: aCount height: aHeight)
+			  -> (self bottomOfSlot: slot count: aCount height: aHeight) ]
 ]
 
 { #category : 'helpers' }
@@ -79,6 +93,19 @@ MMCFlameSubSlotTest >> frameNamed: aName in: aLayout [
 	^ aLayout frames detect: [ :each | each entity = aName ]
 ]
 
+{ #category : 'tests - lines' }
+MMCFlameSubSlotTest >> groupOf: aName in: aLayout [
+	"The lines of the group of the frame as 'first-last', or 'alone' when it is not grouped."
+
+	| frame |
+	frame := self frameNamed: aName in: aLayout.
+	^ frame isGrouped
+		  ifTrue: [
+				  frame groupFirstLine printString , '-'
+				  , frame groupLastLine printString ]
+		  ifFalse: [ 'alone' ]
+]
+
 { #category : 'helpers' }
 MMCFlameSubSlotTest >> layoutOfSpecs: someSpecs size: aSize [
 	"Each spec is {name. first. last} (character positions); lines of 10 characters (headless: no morph, no font)."
@@ -97,50 +124,111 @@ MMCFlameSubSlotTest >> layoutOfSpecs: someSpecs size: aSize [
 		  lineOf: [ :position | position - 1 // 10 + 1 ]
 ]
 
-{ #category : 'tests - geometry' }
-MMCFlameSubSlotTest >> leftOfSlot: aSlot count: aCount width: aWidth mirrored: aBoolean [
+{ #category : 'tests - lines' }
+MMCFlameSubSlotTest >> lineSlotsOf: aName in: aLayout [
+	"The slices of the frame as 'firstSlot/firstCount-lastSlot/lastCount'."
 
-	^ MMCFlameLayout
-		  subBoxLeftOf: 100
-		  width: aWidth
-		  slot: aSlot
-		  count: aCount
-		  mirrored: aBoolean
+	| frame |
+	frame := self frameNamed: aName in: aLayout.
+	^ frame firstLineSlot printString , '/'
+	  , frame firstLineCount printString , '-'
+	  , frame lastLineSlot printString , '/'
+	  , frame lastLineCount printString
 ]
 
 { #category : 'tests - random' }
 MMCFlameSubSlotTest >> randomSpecsFrom: aRandom [
-	"Two to nine regions of up to 3 lines (of 10 characters), possibly overlapping or nested."
+	"A random forest of regions as {name. first. last} (character positions, lines of 10 characters): one to four top regions, each with up to three disjoint children strictly inside it, each of them with up to two. The intervals of the regions of one level are DISJOINT, like the real layout: the regions of one column never overlap by characters (they can share a line)."
 
-	^ (1 to: 1 + (aRandom nextInteger: 8)) collect: [ :i |
-			  | first |
-			  first := aRandom nextInteger: 70.
-			  {
-				  (#r , i printString) asSymbol.
-				  first.
-				  (first + (aRandom nextInteger: 25) - 1) } ]
+	| specs |
+	specs := OrderedCollection new.
+	self
+		split: (1 to: 100)
+		into: 1 + (aRandom nextInteger: 4)
+		depth: 3
+		random: aRandom
+		do: [ :first :last |
+				specs add: {
+						(#r , (specs size + 1) printString) asSymbol.
+						first.
+						last } ].
+	^ specs asArray
 ]
 
-{ #category : 'tests - geometry' }
-MMCFlameSubSlotTest >> rightOfSlot: aSlot count: aCount width: aWidth mirrored: aBoolean [
+{ #category : 'tests - random' }
+MMCFlameSubSlotTest >> split: anInterval into: aCount depth: aDepth random: aRandom do: aBlock [
+	"Cut anInterval into aCount disjoint pieces (with gaps of 0 to 2 characters); evaluate aBlock on the first and last character of each piece, then, with a depth left and room enough, on up to three disjoint children strictly inside it."
 
-	^ MMCFlameLayout
-		  subBoxRightOf: 100
-		  width: aWidth
-		  slot: aSlot
-		  count: aCount
-		  mirrored: aBoolean
+	| cut position |
+	aCount < 1 ifTrue: [ ^ self ].
+	cut := anInterval size // aCount.
+	cut < 1 ifTrue: [ ^ self ].
+	position := anInterval first.
+	1 to: aCount do: [ :i |
+			| first last |
+			first := position + (aRandom nextInteger: 3) - 1 max: position.
+			last := (position + cut - 1 - (aRandom nextInteger: 2) + 1 min:
+				         anInterval last) max: first.
+			aBlock value: first value: last.
+			(aDepth > 1 and: [ last - first >= 4 ]) ifTrue: [
+					self
+						split: (first + 1 to: last - 1)
+						into: (aRandom nextInteger: 4) - 1
+						depth: aDepth - 1
+						random: aRandom
+						do: aBlock ].
+			position := position + cut ]
 ]
 
-{ #category : 'tests - geometry' }
-MMCFlameSubSlotTest >> slotAtX: anX count: aCount width: aWidth mirrored: aBoolean [
+{ #category : 'tests - random' }
+MMCFlameSubSlotTest >> split: anInterval into: aCount depth: aDepth random: aRandom do: aBlock counter: ignored [
+	"Cut anInterval into aCount disjoint pieces separated by gaps of 0 to 2 characters; evaluate aBlock on each piece; each piece strictly larger than 3 characters gets, with a depth left, up to three disjoint children strictly inside it (the first and the last character of the piece stay free)."
 
-	^ MMCFlameLayout
-		  slotAtX: anX
-		  columnLeft: 100
-		  width: aWidth
-		  count: aCount
-		  mirrored: aBoolean
+	| size cut position |
+	aCount < 1 ifTrue: [ ^ self ].
+	size := anInterval size.
+	cut := size // aCount.
+	cut < 1 ifTrue: [ ^ self ].
+	position := anInterval first.
+	1 to: aCount do: [ :i |
+			| first last |
+			first := position + (aRandom nextInteger: 3) - 1 max: position.
+			last := position + cut - 1 - (aRandom nextInteger: 2) + 1.
+			last := (last min: anInterval last) max: first.
+			aBlock value: first value: last.
+			(aDepth > 1 and: [ last - first >= 4 ]) ifTrue: [
+					self
+						split: (first + 1 to: last - 1)
+						into: (aRandom nextInteger: 4) - 1
+						depth: aDepth - 1
+						random: aRandom
+						do: aBlock
+						counter: nil ].
+			position := position + cut ]
+]
+
+{ #category : 'tests - lines' }
+MMCFlameSubSlotTest >> testAChainOfFramesSharingBoundaryLinesIsOneGroup [
+	"A lines 1-4, B lines 4-5, C lines 5-9: A and B share line 4, B and C share line 5."
+
+	| layout |
+	layout := self
+		          layoutOfSpecs: {
+				          { #A. 1. 35 }.
+				          { #B. 36. 45 }.
+				          { #C. 46. 85 } }
+		          size: 90.
+	self assert: (self lineSlotsOf: #A in: layout) equals: '0/1-0/2'.
+	self assert: (self lineSlotsOf: #B in: layout) equals: '1/2-0/2'.
+	self assert: (self lineSlotsOf: #C in: layout) equals: '1/2-0/1'.
+	#( #A #B #C ) do: [ :each |
+		self assert: (self groupOf: each in: layout) equals: '1-9' ].
+	self deny: (self frameNamed: #A in: layout) sharesFirstLine.
+	self assert: (self frameNamed: #A in: layout) sharesLastLine.
+	self assert: (self frameNamed: #B in: layout) sharesFirstLine.
+	self assert: (self frameNamed: #B in: layout) sharesLastLine.
+	self assert: (self frameNamed: #C in: layout) sharesFirstLine.
+	self deny: (self frameNamed: #C in: layout) sharesLastLine
 ]
 
 { #category : 'tests - layout' }
@@ -159,6 +247,40 @@ MMCFlameSubSlotTest >> testAChainOfOverlappingLinesIsOneClusterWithTheSameCount 
 	self
 		assert: (self cellsOf: #( #a #b #c #d ) in: layout)
 		equals: #( '0/3' '1/3' '0/3' '2/3' )
+]
+
+{ #category : 'tests - lines' }
+MMCFlameSubSlotTest >> testALoneFrameIsNotGroupedAndHasCountOne [
+
+	| layout frame |
+	layout := self layoutOfSpecs: { { #only. 1. 25 } } size: 30.
+	frame := self frameNamed: #only in: layout.
+	self deny: frame isGrouped.
+	self deny: frame sharesFirstLine.
+	self deny: frame sharesLastLine.
+	self assert: (self lineSlotsOf: #only in: layout) equals: '0/1-0/1'.
+	self assert: frame groupFirstLine equals: 1.
+	self assert: frame groupLastLine equals: 3
+]
+
+{ #category : 'tests - lines' }
+MMCFlameSubSlotTest >> testAMultiLineFrameSharingOnlyItsLastLine [
+	"M lines 1-3 and N lines 3-4 share line 3 only: M is whole on lines 1-2 and in the top slice of line 3, N in the bottom one."
+
+	| layout |
+	layout := self
+		          layoutOfSpecs: {
+				          { #M. 1. 25 }.
+				          { #N. 26. 40 } }
+		          size: 40.
+	self assert: (self lineSlotsOf: #M in: layout) equals: '0/1-0/2'.
+	self assert: (self lineSlotsOf: #N in: layout) equals: '1/2-0/1'.
+	self assert: (self groupOf: #M in: layout) equals: '1-4'.
+	self assert: (self groupOf: #N in: layout) equals: '1-4'.
+	self deny: (self frameNamed: #M in: layout) sharesFirstLine.
+	self assert: (self frameNamed: #M in: layout) sharesLastLine.
+	self assert: (self frameNamed: #N in: layout) sharesFirstLine.
+	self deny: (self frameNamed: #N in: layout) sharesLastLine
 ]
 
 { #category : 'tests - layout' }
@@ -185,6 +307,116 @@ MMCFlameSubSlotTest >> testASingleFrameKeepsZeroOverOne [
 	| layout |
 	layout := self layoutOfSpecs: { { #only. 1. 25 } } size: 30.
 	self assert: (self cellOf: #only in: layout) equals: '0/1'
+]
+
+{ #category : 'tests - geometry' }
+MMCFlameSubSlotTest >> testBoxHeightIsNinetyPercentOfTheSlice [
+
+	#( #( 0 1 ) #( 1 1 ) #( 2 1 ) #( 5 4 ) #( 9 8 ) #( 10 9 ) #( 13 11 )
+	   #( 16 14 ) #( 21 18 ) #( 40 36 ) #( 100 90 ) ) do: [ :pair |
+			self
+				assert: (MMCFlameLayout boxHeightOfSlice: pair first)
+				equals: pair second ]
+]
+
+{ #category : 'tests - geometry' }
+MMCFlameSubSlotTest >> testBoxesAreAtLeastOnePixelHigh [
+	"Even when there are more slices than pixels (slices of 0 or 1 pixel)."
+
+	1 to: 40 do: [ :height |
+			1 to: 8 do: [ :count |
+					0 to: count - 1 do: [ :slot |
+							self assert:
+								(self bottomOfSlot: slot count: count height: height)
+								- (self topOfSlot: slot count: count height: height) >= 1 ] ] ]
+]
+
+{ #category : 'tests - geometry' }
+MMCFlameSubSlotTest >> testBoxesAreOrderedTopToBottomNeverOverlapAndStayInTheLine [
+	"The first frame is on top (order of the text); the vertical numbers do not depend on the mirroring (only the columns are mirrored)."
+
+	#( 1 2 3 7 13 16 21 40 101 ) do: [ :height |
+			1 to: 8 do: [ :count |
+					height >= count ifTrue: [
+							| boxes |
+							boxes := self boxesOfCount: count height: height.
+							boxes do: [ :each |
+									self assert: each key >= 100.
+									self assert: each value <= (100 + height).
+									self assert: each value > each key ].
+							boxes allButLast
+								with: boxes allButFirst
+								do: [ :a :b | self assert: a value <= b key ] ] ] ]
+]
+
+{ #category : 'tests - geometry' }
+MMCFlameSubSlotTest >> testBoxesOfALineOfFortyPixels [
+
+	self
+		assert: (self boxesOfCount: 1 height: 40)
+		equals: { (102 -> 138) }.
+	self assert: (self boxesOfCount: 2 height: 40) equals: {
+			(101 -> 119).
+			(121 -> 139) }.
+	self assert: (self boxesOfCount: 4 height: 40) equals: {
+			(100 -> 109).
+			(110 -> 119).
+			(120 -> 129).
+			(130 -> 139) }.
+	self assert: (self boxesOfCount: 5 height: 40) equals: {
+			(100 -> 107).
+			(108 -> 115).
+			(116 -> 123).
+			(124 -> 131).
+			(132 -> 139) }
+]
+
+{ #category : 'tests - geometry' }
+MMCFlameSubSlotTest >> testBoxesOfALineOfSixteenPixels [
+	"H = 16, line top 100: 1 frame [1,15), 2 frames [0,7) [8,15), 3 frames [0,4) [5,9) [10,15) (relative to the line top)."
+
+	self
+		assert: (self boxesOfCount: 1 height: 16)
+		equals: { (101 -> 115) }.
+	self assert: (self boxesOfCount: 2 height: 16) equals: {
+			(100 -> 107).
+			(108 -> 115) }.
+	self assert: (self boxesOfCount: 3 height: 16) equals: {
+			(100 -> 104).
+			(105 -> 109).
+			(110 -> 115) }
+]
+
+{ #category : 'tests - geometry' }
+MMCFlameSubSlotTest >> testBoxesOfALineOfThirteenPixels [
+	"Slices cut at 0, 6, 13 (two) and 0, 4, 8, 13 (three)."
+
+	self
+		assert: (self boxesOfCount: 1 height: 13)
+		equals: { (101 -> 112) }.
+	self assert: (self boxesOfCount: 2 height: 13) equals: {
+			(100 -> 105).
+			(106 -> 112) }.
+	self assert: (self boxesOfCount: 3 height: 13) equals: {
+			(100 -> 103).
+			(104 -> 107).
+			(108 -> 112) }
+]
+
+{ #category : 'tests - geometry' }
+MMCFlameSubSlotTest >> testBoxesOfALineOfTwentyOnePixels [
+	"Odd slices: two are cut at 0, 10, 21 (10 and 11 pixels), three at 0, 7, 14, 21."
+
+	self
+		assert: (self boxesOfCount: 1 height: 21)
+		equals: { (101 -> 119) }.
+	self assert: (self boxesOfCount: 2 height: 21) equals: {
+			(100 -> 109).
+			(111 -> 120) }.
+	self assert: (self boxesOfCount: 3 height: 21) equals: {
+			(100 -> 106).
+			(107 -> 113).
+			(114 -> 120) }
 ]
 
 { #category : 'tests - layout' }
@@ -228,6 +460,34 @@ MMCFlameSubSlotTest >> testFiveSiblingsOnOneLine [
 		equals: #( '0/5' '1/5' '2/5' '3/5' '4/5' )
 ]
 
+{ #category : 'tests - lines' }
+MMCFlameSubSlotTest >> testFrameDefaultsToOneSliceAndNoGroup [
+
+	| frame |
+	frame := MMCFlameFrame new
+		         firstLine: 4;
+		         lastLine: 6;
+		         yourself.
+	self assert: frame firstLineSlot equals: 0.
+	self assert: frame firstLineCount equals: 1.
+	self assert: frame lastLineSlot equals: 0.
+	self assert: frame lastLineCount equals: 1.
+	self deny: frame isGrouped.
+	self assert: frame groupFirstLine equals: 4.
+	self assert: frame groupLastLine equals: 6.
+	frame setFirstLineSlot: 1 count: 3.
+	frame setLastLineSlot: 2 count: 4.
+	frame setGroupFirstLine: 2 lastLine: 8.
+	self assert: frame firstLineSlot equals: 1.
+	self assert: frame firstLineCount equals: 3.
+	self assert: frame lastLineSlot equals: 2.
+	self assert: frame lastLineCount equals: 4.
+	self assert: frame groupFirstLine equals: 2.
+	self assert: frame groupLastLine equals: 8.
+	self assert: frame sharesFirstLine.
+	self assert: frame sharesLastLine
+]
+
 { #category : 'tests - layout' }
 MMCFlameSubSlotTest >> testFrameDefaultsToTheFirstOfOnePart [
 
@@ -259,6 +519,71 @@ MMCFlameSubSlotTest >> testFramesTouchingOnOneLineShareIt [
 	self assert: (self cellOf: #ClassA in: layout) equals: '0/1'
 ]
 
+{ #category : 'tests - lines' }
+MMCFlameSubSlotTest >> testGroupOutlineBoundsEncloseTheWholeLineBand [
+
+	self
+		assert: (MMCFlameLayout
+				 groupOutlineBoundsLeft: 10
+				 width: 13
+				 firstLineTop: 20
+				 lastLineBottom: 52)
+		equals: (10 @ 20 corner: 23 @ 52).
+	"Never empty."
+	self
+		assert: (MMCFlameLayout
+				 groupOutlineBoundsLeft: 10
+				 width: 0
+				 firstLineTop: 20
+				 lastLineBottom: 20)
+		equals: (10 @ 20 corner: 11 @ 21)
+]
+
+{ #category : 'tests - lines' }
+MMCFlameSubSlotTest >> testGroupOutlineDashesOfALargeRectangle [
+	"40 x 30: 7 dashes on each horizontal side (x 3, 8 ... 33), 5 on each vertical one (y 3, 8 ... 23), 12 corner pixels; every dash is one pixel thick and stays inside the rectangle."
+
+	| rectangle dashes |
+	rectangle := 5 @ 7 corner: 45 @ 37.
+	dashes := MMCFlameLayout groupOutlineDashesOf: rectangle.
+	self assert: dashes size equals: 7 * 2 + (5 * 2) + 12.
+	dashes do: [ :each |
+			self assert: (each width = 1 or: [ each height = 1 ]).
+			self assert: (rectangle containsRect: each) ].
+	self assert:
+		(dashes select: [ :each | each height = 1 and: [ each width = 3 ] ])
+			size >= 14
+]
+
+{ #category : 'tests - lines' }
+MMCFlameSubSlotTest >> testGroupOutlineDashesOfASmallRectangleByHand [
+	"Rectangle 0@0 corner: 12@8 (right 11, bottom 7), radius 3: 4 dashes of 3 and 1 pixels on the horizontal sides (x 3 and 8), 2 dashes on the vertical ones (y 3, cut at 5), and the 12 pixels of the corners."
+
+	| dashes |
+	dashes := MMCFlameLayout groupOutlineDashesOf: (0 @ 0 corner: 12 @ 8).
+	self assert: dashes size equals: 18.
+	#( #( 3 0 6 1 ) #( 3 7 6 8 ) #( 8 0 9 1 ) #( 8 7 9 8 ) #( 0 3 1 5 )
+	   #( 11 3 12 5 ) ) do: [ :each |
+			self assert: (dashes includes:
+					 (each first @ each second corner: each third @ each fourth)) ].
+	"The corners: the radius of 3 gives a staircase of one pixel per row."
+	#( #( 0 2 ) #( 1 1 ) #( 2 0 ) #( 11 2 ) #( 10 1 ) #( 9 0 ) #( 0 5 )
+	   #( 1 6 ) #( 2 7 ) #( 11 5 ) #( 10 6 ) #( 9 7 ) ) do: [ :each |
+			self assert:
+				(dashes includes: (each first @ each second extent: 1 @ 1)) ]
+]
+
+{ #category : 'tests - lines' }
+MMCFlameSubSlotTest >> testGroupOutlineDashesStayInsideTinyRectangles [
+
+	#( #( 1 1 ) #( 2 2 ) #( 3 9 ) #( 13 4 ) #( 13 20 ) ) do: [ :size |
+			| rectangle |
+			rectangle := 10 @ 10 extent: size first @ size second.
+			(MMCFlameLayout groupOutlineDashesOf: rectangle) do: [ :each |
+					self assert: (each width = 1 or: [ each height = 1 ]).
+					self assert: (rectangle containsRect: each) ] ]
+]
+
 { #category : 'tests - layout' }
 MMCFlameSubSlotTest >> testIdenticalSpansOfTwoNestedRegionsAreInTwoColumns [
 
@@ -271,36 +596,6 @@ MMCFlameSubSlotTest >> testIdenticalSpansOfTwoNestedRegionsAreInTwoColumns [
 	self
 		assert: (self cellsOf: #( #outer #inner ) in: layout)
 		equals: #( '0/1' '0/1' )
-]
-
-{ #category : 'tests - geometry' }
-MMCFlameSubSlotTest >> testMirroredSubBoxesAreInReversedOrder [
-
-	#( 13 40 ) do: [ :width |
-			1 to: 5 do: [ :count |
-					0 to: count - 1 do: [ :slot |
-							self
-								assert: (self
-										 leftOfSlot: slot
-										 count: count
-										 width: width
-										 mirrored: true)
-								equals: (self
-										 leftOfSlot: count - 1 - slot
-										 count: count
-										 width: width
-										 mirrored: false).
-							self
-								assert: (self
-										 rightOfSlot: slot
-										 count: count
-										 width: width
-										 mirrored: true)
-								equals: (self
-										 rightOfSlot: count - 1 - slot
-										 count: count
-										 width: width
-										 mirrored: false) ] ] ]
 ]
 
 { #category : 'tests - layout' }
@@ -356,12 +651,12 @@ MMCFlameSubSlotTest >> testParentLineSpanAndTwoSiblingsOnItsLastLineShareOneColu
 ]
 
 { #category : 'tests - random' }
-MMCFlameSubSlotTest >> testRandomLayoutsHaveDisjointSubBoxesForTouchingFrames [
-	"On a fixed column box of 60 pixels the sub-boxes of touching frames of a column never overlap and stay inside the column, in both modes."
+MMCFlameSubSlotTest >> testRandomLayoutsHaveDisjointBoxesInEveryColumn [
+	"300 seeded random forests (disjoint character intervals per level, so per column, as in the real layout) built by the real MMCFlameLayout: for lines of 13, 16, 21 and 40 pixels the boxes (top in the slice of the first line, bottom in the slice of the last line) of the frames of one column never overlap, are at least one pixel high, and stay in the band of their group; the flags of sharing agree with the other frames of the column."
 
 	| random |
 	random := Random seed: 7777.
-	200 timesRepeat: [
+	300 timesRepeat: [
 			| layout |
 			layout := self
 				          layoutOfSpecs: (self randomSpecsFrom: random)
@@ -369,17 +664,39 @@ MMCFlameSubSlotTest >> testRandomLayoutsHaveDisjointSubBoxesForTouchingFrames [
 			(layout frames groupedBy: [ :each | each column ]) valuesDo: [
 					:column |
 					column do: [ :a |
-							#( false true ) do: [ :mirrored |
-									| boxA |
-									boxA := self boxOf: a mirrored: mirrored.
-									self assert: boxA key >= 100.
-									self assert: boxA value <= 160.
-									column do: [ :b |
-											(a ~~ b and: [ self frame: a touches: b ]) ifTrue: [
-													| boxB |
-													boxB := self boxOf: b mirrored: mirrored.
-													self assert:
-														(boxA value <= boxB key or: [ boxB value <= boxA key ]) ] ] ] ] ] ]
+							| others |
+							others := column reject: [ :each | each == a ].
+							self assert:
+								(a firstLineSlot between: 0 and: a firstLineCount - 1).
+							self assert:
+								(a lastLineSlot between: 0 and: a lastLineCount - 1).
+							self assert: a groupFirstLine <= a firstLine.
+							self assert: a groupLastLine >= a lastLine.
+							self
+								assert: a sharesFirstLine
+								equals: (others anySatisfy: [ :b |
+										 b firstLine <= a firstLine and: [
+											 b lastLine >= a firstLine ] ]).
+							self
+								assert: a sharesLastLine
+								equals: (others anySatisfy: [ :b |
+										 b firstLine <= a lastLine and: [ b lastLine >= a lastLine ] ]).
+							self
+								assert: a isGrouped
+								equals: (others anySatisfy: [ :b | self frame: a touches: b ]).
+							#( 13 16 21 40 ) do: [ :height |
+									| top bottom |
+									top := self topOfFrame: a height: height.
+									bottom := self bottomOfFrame: a height: height.
+									self assert: bottom - top >= 1.
+									self assert: top >= (a groupFirstLine - 1 * height).
+									self assert: bottom <= (a groupLastLine * height).
+									others do: [ :b |
+											| otherTop otherBottom |
+											otherTop := self topOfFrame: b height: height.
+											otherBottom := self bottomOfFrame: b height: height.
+											self assert:
+												(bottom <= otherTop or: [ otherBottom <= top ]) ] ] ] ] ]
 ]
 
 { #category : 'tests - random' }
@@ -418,6 +735,20 @@ MMCFlameSubSlotTest >> testRandomLayoutsSatisfyTheSubSlotInvariants [
 								equals: 1 ] ] ]
 ]
 
+{ #category : 'tests - lines' }
+MMCFlameSubSlotTest >> testSiblingsOnDifferentLinesAreNotGrouped [
+
+	| layout |
+	layout := self
+		          layoutOfSpecs: {
+				          { #a. 1. 3 }.
+				          { #b. 11. 13 } }
+		          size: 20.
+	#( #a #b ) do: [ :each |
+			self assert: (self lineSlotsOf: each in: layout) equals: '0/1-0/1'.
+			self assert: (self groupOf: each in: layout) equals: 'alone' ]
+]
+
 { #category : 'tests - layout' }
 MMCFlameSubSlotTest >> testSiblingsOnDifferentLinesKeepTheWholeColumn [
 
@@ -450,240 +781,48 @@ MMCFlameSubSlotTest >> testSiblingsWithIdenticalLineSpansAreSideBySide [
 ]
 
 { #category : 'tests - geometry' }
-MMCFlameSubSlotTest >> testSlotAtXHandValues [
+MMCFlameSubSlotTest >> testSlicesOfOnePixelHaveBoxesOfOnePixel [
+	"A line of 5 pixels cut into 5: one pixel per slice, one pixel per box, tiling the line."
 
-	self
-		assert: (self
-				 slotAtX: 100
-				 count: 2
-				 width: 20
-				 mirrored: false)
-		equals: 0.
-	self
-		assert: (self
-				 slotAtX: 109
-				 count: 2
-				 width: 20
-				 mirrored: false)
-		equals: 0.
-	self
-		assert: (self
-				 slotAtX: 110
-				 count: 2
-				 width: 20
-				 mirrored: false)
-		equals: 1.
-	self
-		assert: (self
-				 slotAtX: 119
-				 count: 2
-				 width: 20
-				 mirrored: false)
-		equals: 1.
-	self
-		assert: (self
-				 slotAtX: 100
-				 count: 2
-				 width: 20
-				 mirrored: true)
-		equals: 1.
-	self
-		assert: (self
-				 slotAtX: 119
-				 count: 2
-				 width: 20
-				 mirrored: true)
-		equals: 0
+	self assert: (self boxesOfCount: 5 height: 5) equals: {
+			(100 -> 101).
+			(101 -> 102).
+			(102 -> 103).
+			(103 -> 104).
+			(104 -> 105) }
 ]
 
 { #category : 'tests - geometry' }
-MMCFlameSubSlotTest >> testSlotAtXIsNilOutsideTheColumn [
+MMCFlameSubSlotTest >> testSlicesTileTheLineExactly [
+	"The first slice starts at the line top, the last one ends at its bottom, each one starts after the previous one (integer maths)."
 
-	#( false true ) do: [ :mirrored |
-			1 to: 5 do: [ :count |
-					self assert: (self
-							 slotAtX: 99
-							 count: count
-							 width: 13
-							 mirrored: mirrored) isNil.
-					self assert: (self
-							 slotAtX: 113
-							 count: count
-							 width: 13
-							 mirrored: mirrored) isNil.
-					self assert: (self
-							 slotAtX: 1000
-							 count: count
-							 width: 13
-							 mirrored: mirrored) isNil.
-					self assert: (self
-							 slotAtX: -5
-							 count: count
-							 width: 13
-							 mirrored: mirrored) isNil.
-					self assert: (self
-							 slotAtX: 100
-							 count: count
-							 width: 13
-							 mirrored: mirrored) isNotNil.
-					self assert: (self
-							 slotAtX: 112
-							 count: count
-							 width: 13
-							 mirrored: mirrored) isNotNil ] ]
-]
-
-{ #category : 'tests - geometry' }
-MMCFlameSubSlotTest >> testSlotAtXRoundTripsOnEveryPixelOfEverySubBox [
-
-	#( 13 40 ) do: [ :width |
-			#( false true ) do: [ :mirrored |
-					1 to: 5 do: [ :count |
+	#( 1 2 3 7 13 16 21 40 101 ) do: [ :height |
+			1 to: 8 do: [ :count |
+					height >= count ifTrue: [
+							self
+								assert: (MMCFlameLayout
+										 sliceTopOf: 100
+										 height: height
+										 slot: 0
+										 count: count)
+								equals: 100.
+							self
+								assert: (MMCFlameLayout
+										 sliceTopOf: 100
+										 height: height
+										 slot: count
+										 count: count)
+								equals: 100 + height.
 							0 to: count - 1 do: [ :slot |
-									(self
-										 leftOfSlot: slot
-										 count: count
-										 width: width
-										 mirrored: mirrored)
-										to: (self
-												 rightOfSlot: slot
-												 count: count
-												 width: width
-												 mirrored: mirrored) - 1
-										do: [ :x |
-												self
-													assert: (self
-															 slotAtX: x
-															 count: count
-															 width: width
-															 mirrored: mirrored)
-													equals: slot ] ] ] ] ]
-]
-
-{ #category : 'tests - geometry' }
-MMCFlameSubSlotTest >> testSlotAtXWithMoreSlotsThanPixelsAnswersASlotForEveryPixel [
-	"When the column is narrower than the count, parts overlap and the last wins, but every pixel of the column still hits a slot."
-
-	#( false true ) do: [ :mirrored |
-			100 to: 102 do: [ :x |
-					self assert: ((self
-							  slotAtX: x
-							  count: 5
-							  width: 3
-							  mirrored: mirrored) between: 0 and: 4) ] ]
-]
-
-{ #category : 'tests - geometry' }
-MMCFlameSubSlotTest >> testSubBoxBoundariesOfWidthForty [
-
-	| expected |
-	expected := {
-		            #( 100 140 ).
-		            #( 100 120 140 ).
-		            #( 100 113 126 140 ).
-		            #( 100 110 120 130 140 ).
-		            #( 100 108 116 124 132 140 ) }.
-	expected doWithIndex: [ :boundaries :count |
-			1 to: count do: [ :slot |
-					self
-						assert: (self
-								 leftOfSlot: slot - 1
-								 count: count
-								 width: 40
-								 mirrored: false)
-						equals: (boundaries at: slot).
-					self
-						assert: (self
-								 rightOfSlot: slot - 1
-								 count: count
-								 width: 40
-								 mirrored: false)
-						equals: (boundaries at: slot + 1) ] ]
-]
-
-{ #category : 'tests - geometry' }
-MMCFlameSubSlotTest >> testSubBoxBoundariesOfWidthThirteen [
-	"Hand values: the boundaries of a column 100..113 cut into 1 to 5 parts."
-
-	| expected |
-	expected := {
-		            #( 100 113 ).
-		            #( 100 106 113 ).
-		            #( 100 104 108 113 ).
-		            #( 100 103 106 109 113 ).
-		            #( 100 102 105 107 110 113 ) }.
-	expected doWithIndex: [ :boundaries :count |
-			1 to: count do: [ :slot |
-					self
-						assert: (self
-								 leftOfSlot: slot - 1
-								 count: count
-								 width: 13
-								 mirrored: false)
-						equals: (boundaries at: slot).
-					self
-						assert: (self
-								 rightOfSlot: slot - 1
-								 count: count
-								 width: 13
-								 mirrored: false)
-						equals: (boundaries at: slot + 1) ] ]
-]
-
-{ #category : 'tests - geometry' }
-MMCFlameSubSlotTest >> testSubBoxesAreAtLeastOnePixelWide [
-
-	#( false true ) do: [ :mirrored |
-			1 to: 5 do: [ :count |
-					0 to: count - 1 do: [ :slot |
-							self assert: (self
-									 rightOfSlot: slot
-									 count: count
-									 width: 2
-									 mirrored: mirrored) - (self
-									 leftOfSlot: slot
-									 count: count
-									 width: 2
-									 mirrored: mirrored) >= 1 ] ] ].
-	"Five parts in three pixels: the first part is empty by maths and gets one pixel."
-	self
-		assert: (self
-				 rightOfSlot: 0
-				 count: 5
-				 width: 3
-				 mirrored: false)
-		equals: (self
-				 leftOfSlot: 0
-				 count: 5
-				 width: 3
-				 mirrored: false) + 1
-]
-
-{ #category : 'tests - geometry' }
-MMCFlameSubSlotTest >> testSubBoxesTileTheColumnExactly [
-	"Sorted by x, the right of each part is the left of the next one; the first starts at the column left and the last ends at its right (widths >= count)."
-
-	#( 1 2 3 7 13 40 101 ) do: [ :width |
-			#( false true ) do: [ :mirrored |
-					1 to: 5 do: [ :count |
-							width >= count ifTrue: [
-									| boxes |
-									boxes := ((0 to: count - 1) collect: [ :slot |
-											          (self
-												           leftOfSlot: slot
-												           count: count
-												           width: width
-												           mirrored: mirrored) -> (self
-												           rightOfSlot: slot
-												           count: count
-												           width: width
-												           mirrored: mirrored) ]) sort: [ :a :b |
-										         a key <= b key ].
-									self assert: boxes first key equals: 100.
-									self assert: boxes last value equals: 100 + width.
-									boxes allButLast
-										with: boxes allButFirst
-										do: [ :a :b | self assert: a value equals: b key ] ] ] ] ]
+									self assert: (MMCFlameLayout
+											 sliceTopOf: 100
+											 height: height
+											 slot: slot + 1
+											 count: count) > (MMCFlameLayout
+											 sliceTopOf: 100
+											 height: height
+											 slot: slot
+											 count: count) ] ] ] ]
 ]
 
 { #category : 'tests - layout' }
@@ -703,6 +842,23 @@ MMCFlameSubSlotTest >> testTheLongOverlappingFrameKeepsItsSlotWhileShortOnesReus
 		equals: #( '0/3' '1/3' '2/3' '0/1' )
 ]
 
+{ #category : 'tests - lines' }
+MMCFlameSubSlotTest >> testThreeSiblingsOnOneLineAreStackedInTheTextOrder [
+
+	| layout |
+	layout := self
+		          layoutOfSpecs: {
+				          { #c. 7. 9 }.
+				          { #a. 1. 2 }.
+				          { #b. 4. 5 } }
+		          size: 10.
+	self assert: (self lineSlotsOf: #a in: layout) equals: '0/3-0/3'.
+	self assert: (self lineSlotsOf: #b in: layout) equals: '1/3-1/3'.
+	self assert: (self lineSlotsOf: #c in: layout) equals: '2/3-2/3'.
+	#( #a #b #c ) do: [ :each |
+		self assert: (self groupOf: each in: layout) equals: '1-1' ]
+]
+
 { #category : 'tests - layout' }
 MMCFlameSubSlotTest >> testTwoSiblingsOnOneLine [
 
@@ -717,63 +873,41 @@ MMCFlameSubSlotTest >> testTwoSiblingsOnOneLine [
 		equals: #( '0/2' '1/2' )
 ]
 
-{ #category : 'tests - geometry' }
-MMCFlameSubSlotTest >> testTwoSlotsOfAColumnOfTwentyPixels [
+{ #category : 'tests - lines' }
+MMCFlameSubSlotTest >> testTwoSiblingsOnOneLineAreStackedAndGrouped [
 
-	self
-		assert: (self
-				 leftOfSlot: 0
-				 count: 2
-				 width: 20
-				 mirrored: false)
-		equals: 100.
-	self
-		assert: (self
-				 rightOfSlot: 0
-				 count: 2
-				 width: 20
-				 mirrored: false)
-		equals: 110.
-	self
-		assert: (self
-				 leftOfSlot: 1
-				 count: 2
-				 width: 20
-				 mirrored: false)
-		equals: 110.
-	self
-		assert: (self
-				 rightOfSlot: 1
-				 count: 2
-				 width: 20
-				 mirrored: false)
-		equals: 120.
-	self
-		assert: (self
-				 leftOfSlot: 0
-				 count: 2
-				 width: 20
-				 mirrored: true)
-		equals: 110.
-	self
-		assert: (self
-				 rightOfSlot: 0
-				 count: 2
-				 width: 20
-				 mirrored: true)
-		equals: 120.
-	self
-		assert: (self
-				 leftOfSlot: 1
-				 count: 2
-				 width: 20
-				 mirrored: true)
-		equals: 100.
-	self
-		assert: (self
-				 rightOfSlot: 1
-				 count: 2
-				 width: 20
-				 mirrored: true)
-		equals: 110
+	| layout |
+	layout := self
+		          layoutOfSpecs: {
+				          { #a. 1. 3 }.
+				          { #b. 4. 6 } }
+		          size: 10.
+	self assert: (self lineSlotsOf: #a in: layout) equals: '0/2-0/2'.
+	self assert: (self lineSlotsOf: #b in: layout) equals: '1/2-1/2'.
+	self assert: (self groupOf: #a in: layout) equals: '1-1'.
+	self assert: (self groupOf: #b in: layout) equals: '1-1'.
+	self assert: (self frameNamed: #a in: layout) sharesFirstLine.
+	self assert: (self frameNamed: #b in: layout) sharesLastLine
+]
+
+{ #category : 'tests - random' }
+MMCFlameSubSlotTest >> topOfFrame: aFrame height: aHeight [
+	"Top y of the box of the frame: its slice on its first line (lines of aHeight pixels from 0)."
+
+	^ MMCFlameLayout
+		  subBoxTopOf: aFrame firstLine - 1 * aHeight
+		  height: aHeight
+		  slot: aFrame firstLineSlot
+		  count: aFrame firstLineCount
+]
+
+{ #category : 'tests - geometry' }
+MMCFlameSubSlotTest >> topOfSlot: aSlot count: aCount height: aHeight [
+	"Top y of the box of a slice of a line [100, 100 + aHeight)."
+
+	^ MMCFlameLayout
+		  subBoxTopOf: 100
+		  height: aHeight
+		  slot: aSlot
+		  count: aCount
 ]

@@ -61,11 +61,12 @@ button:focus-visible { outline: 2px solid #3b82f6; }
 .m { position: absolute; left: 0; right: 0; border: 2px solid var(--accent); }
 .m::before { content: ""; position: absolute; inset: 0; background: var(--accent); opacity: 0.15; }
 #flame { position: sticky; right: 0; z-index: 3; flex: none; width: calc(var(--colw) * var(--cols)); background: var(--bg); border-left: 1px solid var(--line); user-select: none; cursor: pointer; }
-.f { position: absolute; width: var(--fw, var(--colw)); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35); }
+.f { position: absolute; width: var(--colw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35); }
 .f.leaf { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35), inset 0 0 0 2px rgba(255, 255, 255, 0.7); }
 .f.acc, .f.leaf.acc { box-shadow: inset 0 0 0 2px var(--accent); }
-.n { display: none; position: sticky; top: 2px; width: var(--fw, var(--colw)); max-height: min(calc(100% - 4px), calc(var(--vh) - 4px)); writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--lfs); line-height: var(--fw, var(--colw)); text-align: start; pointer-events: none; }
-#flame.names .f:not(.nw) .n { display: block; }
+.g { position: absolute; width: var(--colw); border: 1px dashed rgba(150, 150, 150, 0.75); border-radius: 3px; pointer-events: none; }
+.n { display: none; position: sticky; top: 2px; width: var(--colw); max-height: min(calc(100% - 4px), calc(var(--vh) - 4px)); writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--lfs); line-height: var(--colw); text-align: start; pointer-events: none; }
+#flame.names .f .n { display: block; }
 #tooltip { position: fixed; z-index: 10; pointer-events: none; max-width: 520px; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 12px; white-space: pre-wrap; word-break: break-all; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); }
 [hidden] { display: none !important; }'
 ]
@@ -304,18 +305,37 @@ function renderCode() {
 	linesEl.innerHTML = parts.join("");
 	document.getElementById("gutter").textContent = numbers.join("\n");
 }
+// Vertical geometry, the same integer maths as MMCFlameLayout class>>subBoxTopOf:height:slot:count: : a line is cut into count equal slices, a box is 90 % of its slice, centred in it.
+function sliceTop(line, slot, count) {
+	return (line - 1) * L.lineHeight + Math.floor(L.lineHeight * slot / count);
+}
+function boxEdges(line, slot, count) {
+	var top = sliceTop(line, slot, count), h = sliceTop(line, slot + 1, count) - top;
+	var bh = Math.min(Math.max(Math.floor(h * 9 / 10), 1), Math.max(h, 1));
+	var t = top + Math.floor((h - bh) / 2);
+	return [t, t + bh];
+}
 function frameBox(f) {
-	return "top:" + ((f.firstLine - 1) * L.lineHeight) + "px;height:" + ((f.lastLine - f.firstLine + 1) * L.lineHeight) + "px";
+	var a = boxEdges(f.firstLine, f.firstLineSlot, f.firstLineCount);
+	var b = boxEdges(f.lastLine, f.lastLineSlot, f.lastLineCount);
+	return "top:" + a[0] + "px;height:" + Math.max(b[1] - a[0], 1) + "px";
 }
 function renderFlame() {
 	var html = [];
 	frames.forEach(function (f, k) {
 		var e = entityOf(f);
-		html.push("<div class=\"f" + (f.leaf ? " leaf" : "") + "\" data-i=\"" + k + "\" style=\"left:calc(var(--colw) * " + (f.column - 1) + " + var(--colw) * " + f.subSlot + " / " + f.subSlotCount + ");--fw:calc(var(--colw) / " + f.subSlotCount + ");" + frameBox(f)
+		html.push("<div class=\"f" + (f.leaf ? " leaf" : "") + "\" data-i=\"" + k + "\" style=\"left:calc(var(--colw) * " + (f.column - 1) + ");" + frameBox(f)
 			+ ";background:" + f.color + ";color:" + textColorFor(f.color) + "\"><span class=\"n\">" + esc(e ? e.short : "?") + "</span></div>");
 	});
+	var seen = {};
+	frames.forEach(function (f) {
+		var key = f.column + ":" + f.groupFirstLine;
+		if (!f.grouped || seen[key]) { return; }
+		seen[key] = true;
+		html.push("<div class=\"g\" style=\"left:calc(var(--colw) * " + (f.column - 1) + ");top:" + ((f.groupFirstLine - 1) * L.lineHeight) + "px;height:" + ((f.groupLastLine - f.groupFirstLine + 1) * L.lineHeight) + "px\"></div>");
+	});
 	flameEl.innerHTML = html.join("");
-	frameEls = Array.prototype.slice.call(flameEl.children);
+	frameEls = Array.prototype.slice.call(flameEl.children, 0, frames.length);
 }
 function statusText() {
 	var parts = [];
@@ -348,11 +368,6 @@ function setColumnWidth(w) {
 	colw = w;
 	root.style.setProperty("--colw", w + "px");
 	flameEl.classList.toggle("names", w >= L.labelFontHeight + 2);
-	frames.forEach(function (f, k) {
-		if (!frameEls[k]) { return; }
-		var wpx = Math.floor(w * (f.subSlot + 1) / f.subSlotCount) - Math.floor(w * f.subSlot / f.subSlotCount);
-		frameEls[k].classList.toggle("nw", wpx < L.labelFontHeight + 2);
-	});
 	document.getElementById("colwValue").textContent = w + " px";
 }
 '
@@ -515,7 +530,7 @@ MMCLayerHtmlExporter >> flameLayout [
 
 { #category : 'data' }
 MMCLayerHtmlExporter >> framesData [
-	"Answer one Dictionary per frame of the flame layout (the rectangles of the diagram): column (1 for the outermost nesting, the leftmost), firstLine, lastLine, first and last (the interval of characters), characters, depth (the column), leaf, subSlot and subSlotCount (the width of the column is cut into subSlotCount parts, the frame takes the part subSlot, 0-based from the left: see MMCFlameFrame>>subSlot), entity (index in entities, nil without entity) and color (the color of the type, see hexColorForType:depth:). The order is the one of MMCFlameLayout>>frames."
+	"Answer one Dictionary per frame of the flame layout (the rectangles of the diagram): column (1 for the outermost nesting, the leftmost), firstLine, lastLine, first and last (the interval of characters), characters, depth (the column), leaf, subSlot and subSlotCount (the lane of the frame in its group and the number of lanes of the group, informative: see MMCFlameFrame>>subSlot), firstLineSlot/firstLineCount and lastLineSlot/lastLineCount (the slice of the frame in its first, resp. last, line, cut into count equal slices from the top, the top, resp. the bottom, of the frame is in that slice; 0 of 1 when the frame is alone on the line), grouped, groupFirstLine and groupLastLine (the frame shares a line with another one: the dashed outline of its group spans these lines; the lines of the frame itself when it is alone), entity (index in entities, nil without entity) and color (the color of the type, see hexColorForType:depth:). The order is the one of MMCFlameLayout>>frames."
 
 	^ self flameLayout frames collect: [ :frame |
 			  Dictionary new
@@ -529,6 +544,13 @@ MMCLayerHtmlExporter >> framesData [
 				  at: 'leaf' put: frame isLeaf;
 				  at: 'subSlot' put: frame subSlot;
 				  at: 'subSlotCount' put: frame subSlotCount;
+				  at: 'firstLineSlot' put: frame firstLineSlot;
+				  at: 'firstLineCount' put: frame firstLineCount;
+				  at: 'lastLineSlot' put: frame lastLineSlot;
+				  at: 'lastLineCount' put: frame lastLineCount;
+				  at: 'grouped' put: frame isGrouped;
+				  at: 'groupFirstLine' put: frame groupFirstLine;
+				  at: 'groupLastLine' put: frame groupLastLine;
 				  at: 'entity'
 				  put:
 					  (frame entity ifNotNil: [ :entity |

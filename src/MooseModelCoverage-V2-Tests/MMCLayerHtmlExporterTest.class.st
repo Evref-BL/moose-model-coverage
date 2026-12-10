@@ -625,23 +625,37 @@ MMCLayerHtmlExporterTest >> testFramesColumnsAndLinesEqualTheFlameLayout [
 { #category : 'tests' }
 MMCLayerHtmlExporterTest >> testFramesHaveTheExpectedKeysAndTypes [
 
-	| frames |
+	| frames integerKeys |
 	frames := self standardExporter dataStructure at: 'frames'.
 	self assert: frames size equals: 3.
+	integerKeys := #( 'column' 'depth' 'first' 'last' 'firstLine'
+	                  'lastLine' 'characters' 'subSlot' 'subSlotCount'
+	                  'firstLineSlot' 'firstLineCount' 'lastLineSlot'
+	                  'lastLineCount' 'groupFirstLine' 'groupLastLine'
+	                  'entity' ).
 	frames do: [ :each |
 			self
-				assert: each keys asSortedCollection asArray
-				equals:
-					#( 'characters' 'color' 'column' 'depth' 'entity' 'first' 'firstLine'
-					   'last' 'lastLine' 'leaf' 'subSlot' 'subSlotCount' ).
-			#( 'column' 'depth' 'first' 'last' 'firstLine' 'lastLine'
-			   'characters' 'subSlot' 'subSlotCount' ) do: [ :key |
-				self assert: (each at: key) isInteger ].
+				assert: each keys asSet
+				equals: (integerKeys , #( 'color' 'leaf' 'grouped' )) asSet.
+			integerKeys do: [ :key | self assert: (each at: key) isInteger ].
+			self assert: ((each at: 'leaf') isKindOf: Boolean).
+			self assert: ((each at: 'grouped') isKindOf: Boolean).
+			self assert: (each at: 'color') isString.
 			self assert: (each at: 'subSlot') >= 0.
 			self assert: (each at: 'subSlotCount') >= 1.
 			self assert: (each at: 'subSlot') < (each at: 'subSlotCount').
-			self assert: (each at: 'entity') isInteger.
-			self assert: ((each at: 'leaf') isKindOf: Boolean) ]
+			self assert: ((each at: 'firstLineSlot')
+					 between: 0
+					 and: (each at: 'firstLineCount') - 1).
+			self assert: ((each at: 'lastLineSlot')
+					 between: 0
+					 and: (each at: 'lastLineCount') - 1).
+			self assert: (each at: 'groupFirstLine') <= (each at: 'firstLine').
+			self assert: (each at: 'groupLastLine') >= (each at: 'lastLine').
+			"A frame alone keeps one slice and no group."
+			(each at: 'grouped') ifFalse: [
+					self assert: (each at: 'firstLineCount') equals: 1.
+					self assert: (each at: 'lastLineCount') equals: 1 ] ]
 ]
 
 { #category : 'tests' }
@@ -918,32 +932,51 @@ MMCLayerHtmlExporterTest >> testSanitizedNameReplacesSpacesSlashesAndExoticChara
 ]
 
 { #category : 'tests' }
-MMCLayerHtmlExporterTest >> testScriptHidesTheNamesOfTheTooNarrowSubBoxes [
+MMCLayerHtmlExporterTest >> testScriptHasNoWidthBasedNameToggle [
+	"The siblings keep the whole column width: the names are no longer hidden by a per-frame width (the nw class and the --fw variable are gone)."
 
 	| html |
 	html := self standardExporter htmlString.
-	self assert: (html includesSubstring: '.nw').
-	self assert: (html includesSubstring:
-			 'classList.toggle("nw", wpx < L.labelFontHeight + 2)').
-	self assert: (html includesSubstring:
-			 'Math.floor(w * (f.subSlot + 1) / f.subSlotCount)')
+	self deny: (html includesSubstring: '--fw').
+	self deny: (html includesSubstring: '.nw').
+	self deny: (html includesSubstring: '"nw"').
+	self deny: (html includesSubstring: 'f.subSlotCount').
+	self assert: (html includesSubstring: 'function sliceTop(').
+	self assert: (html includesSubstring: 'function boxEdges(').
+	self assert: (html includesSubstring: 'function frameBox(')
 ]
 
 { #category : 'tests' }
-MMCLayerHtmlExporterTest >> testScriptPlacesTheFramesSideBySideWithTheirSubSlots [
-	"The viewer script and style sheet cut the column among the siblings: left = column offset + slot/count of the column width, width = column width / count."
+MMCLayerHtmlExporterTest >> testScriptStacksTheFramesVerticallyInTheirSlices [
+	"The viewer script cuts a line into count slices (first frame on top), a box is 90 % of its slice centred in it; the top of a frame is its slice on its first line, its bottom its slice on its last line; the column offset only moves it horizontally."
 
 	| html |
 	html := self standardExporter htmlString.
 	self assert:
-		(html includesSubstring: 'width: var(--fw, var(--colw))').
-	self assert:
-		(html includesSubstring:
-			 '--fw:calc(var(--colw) / " + f.subSlotCount').
+		(html includesSubstring: 'Math.floor(L.lineHeight * slot / count)').
+	self assert: (html includesSubstring: 'Math.floor(h * 9 / 10)').
 	self assert: (html includesSubstring:
-			 'var(--colw) * " + f.subSlot + " / " + f.subSlotCount').
+			 'boxEdges(f.firstLine, f.firstLineSlot, f.firstLineCount)').
+	self assert: (html includesSubstring:
+			 'boxEdges(f.lastLine, f.lastLineSlot, f.lastLineCount)').
+	self assert: (html includesSubstring:
+			 '"top:" + a[0] + "px;height:" + Math.max(b[1] - a[0], 1) + "px"').
 	self assert:
 		(html includesSubstring: 'var(--colw) * " + (f.column - 1)')
+]
+
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testStyleSheetGroupOutlineIsDashedAndNeverATarget [
+	"The .g divs of the groups are a dashed rounded outline of the column, decorative: the mouse goes through them."
+
+	| html start rule |
+	html := self standardExporter htmlString.
+	start := html findString: '.g {'.
+	self assert: start > 0.
+	rule := html copyFrom: start to: (html indexOf: $} startingAt: start).
+	self assert: (rule includesSubstring: 'dashed').
+	self assert: (rule includesSubstring: 'border-radius: 3px').
+	self assert: (rule includesSubstring: 'pointer-events: none')
 ]
 
 { #category : 'tests' }

@@ -155,16 +155,24 @@ MMCFlameRuler >> boundsOf: aFrame [
 
 { #category : 'geometry' }
 MMCFlameRuler >> boundsOf: aFrame firstLine: aFirstLine lastLine: aLastLine [
-	"The screen rectangle of aFrame whose paragraph lines are aFirstLine to aLastLine (see #boundsOf:). The text must be laid out. The box of its column is cut horizontally among the frames sharing its lines (see MMCFlameLayout class>>subBoxLeftOf:width:slot:count:mirrored:); a frame alone has the whole column."
+	"The screen rectangle of aFrame whose paragraph lines are aFirstLine to aLastLine (see #boundsOf:). The text must be laid out. The frame keeps the whole width of its column (mirrored or not); its top is in the slice of its first line and its bottom in the slice of its last line when it shares them with other frames of the column (see MMCFlameLayout class>>subBoxTopOf:height:slot:count:), and in the whole line otherwise: every box is 10 % thinner than its slice, centred on it."
 
-	| left width |
-	width := self columnWidth.
+	| left first last top bottom |
 	left := self columnLeftOf: aFrame column.
-	^ ((self subLeftOf: aFrame columnLeft: left width: width)
-	   @ (spansLines at: aFirstLine) top corner:
-		   (self subRightOf: aFrame columnLeft: left width: width)
-		   @ (spansLines at: aLastLine) bottom) translateBy:
-		  self scrollShift
+	first := spansLines at: aFirstLine.
+	last := spansLines at: aLastLine.
+	top := MMCFlameLayout
+		       subBoxTopOf: first top rounded
+		       height: (first height rounded max: 1)
+		       slot: aFrame firstLineSlot
+		       count: aFrame firstLineCount.
+	bottom := MMCFlameLayout
+		          subBoxBottomOf: last top rounded
+		          height: (last height rounded max: 1)
+		          slot: aFrame lastLineSlot
+		          count: aFrame lastLineCount.
+	^ (left @ top corner: left + self columnWidth @ (bottom max: top + 1))
+		  translateBy: self scrollShift
 ]
 
 { #category : 'colors' }
@@ -367,6 +375,16 @@ MMCFlameRuler >> drawFrame: aFrame in: aBox on: aCanvas [
 ]
 
 { #category : 'drawing' }
+MMCFlameRuler >> drawGroupOutline: aRectangle on: aCanvas [
+	"The dashed rounded outline (1 pixel dashes, see MMCFlameLayout class>>groupOutlineDashesOf:) of a group of frames sharing a line, in a subtle semi-transparent grey that suits dark and light themes. Decoration only."
+
+	| dashColor |
+	dashColor := self groupOutlineColor.
+	(MMCFlameLayout groupOutlineDashesOf: aRectangle) do: [ :each |
+		aCanvas fillRectangle: each color: dashColor ]
+]
+
+{ #category : 'drawing' }
 MMCFlameRuler >> drawHandleOn: aCanvas [
 	"The handle: a light band, a line in its middle and a grip (three dots) in the middle of the visible part of the widget (not of the part being redrawn: the grip stays still). Mid-gray inks: visible on light and dark themes."
 
@@ -410,21 +428,29 @@ MMCFlameRuler >> drawNameOf: aFrame fill: aColor in: aBox on: aCanvas [
 
 { #category : 'drawing' }
 MMCFlameRuler >> drawOn: aCanvas [
-	"The rectangles, clipped to the ruler, then the handle. Only the frames touching the clipping rectangle are visited (binary searches on the lines and on the frames of each column), whatever the number of frames."
+	"The rectangles, clipped to the ruler, then the dashed outlines of the groups (frames sharing a line, drawn once each above the boxes), then the handle. Only the frames touching the clipping rectangle are visited (binary searches on the lines and on the frames of each column), whatever the number of frames."
 
 	super drawOn: aCanvas.
 	layout ifNil: [ ^ self ].
 	self currentSpans ifNil: [ ^ self ].
 	aCanvas clipBy: self bounds during: [ :clipped |
-			| clip visible |
+			| clip visible outlines |
 			clip := clipped clipRect.
+			outlines := Dictionary new.
 			visible := self visibleLinesIn: clip.
 			visible ifNotNil: [
 					self visibleFramesIn: visible do: [ :each :first :last |
 							| box |
 							box := self boundsOf: each firstLine: first lastLine: last.
 							(box intersects: clip) ifTrue: [
-								self drawFrame: each in: box on: clipped ] ] ].
+								self drawFrame: each in: box on: clipped ].
+							each isGrouped ifTrue: [
+									outlines
+										at: each column @ each groupFirstLine
+										ifAbsentPut: [ self groupOutlineBoundsOf: each ] ] ] ].
+			outlines do: [ :each |
+					(each notNil and: [ each intersects: clip ]) ifTrue: [
+						self drawGroupOutline: each on: clipped ] ].
 			self drawHandleOn: clipped ]
 ]
 
@@ -463,9 +489,9 @@ MMCFlameRuler >> flameFraction: aNumberOrNil [
 
 { #category : 'geometry' }
 MMCFlameRuler >> frameAtPoint: aPoint [
-	"Answer the frame under aPoint (screen coordinates), or nil: among the frames of the column of the point covering its line (they share the width of the column, see MMCFlameFrame>>subSlot), the one whose part of the column contains the point. Binary search of the last frame starting at or before the line, then a scan back over the frames still covering it: O(log n + k) whatever the number of frames."
+	"Answer the frame under aPoint (screen coordinates), or nil: among the frames of the column of the point covering its line (the frames sharing a line are stacked along it, each in its slice, see MMCFlameFrame>>subSlot), the one whose box (see #boundsOf:firstLine:lastLine:) contains the point; the dashed outline of a group is never a target. Binary search of the last frame starting at or before the line, then a scan back over the frames still covering it: O(log n + k) whatever the number of frames."
 
-	| column data line frames firsts lasts low high i left width |
+	| column data line frames firsts lasts low high i |
 	layout ifNil: [ ^ nil ].
 	column := MMCFlameLayout
 		          columnAtX: aPoint x
@@ -492,18 +518,15 @@ MMCFlameRuler >> frameAtPoint: aPoint [
 			(firsts at: i) <= line
 				ifTrue: [ low := i ]
 				ifFalse: [ high := i - 1 ] ].
-	width := self columnWidth.
-	left := self columnLeftOf: column.
 	i := low.
 	[ i >= 1 and: [ (lasts at: i) >= line ] ] whileTrue: [
 			| frame |
 			frame := frames at: i.
-			(MMCFlameLayout
-				 slotAtX: aPoint x
-				 columnLeft: left
-				 width: width
-				 count: frame subSlotCount
-				 mirrored: self isMirrored) = frame subSlot ifTrue: [ ^ frame ].
+			((self
+				  boundsOf: frame
+				  firstLine: (firsts at: i)
+				  lastLine: (lasts at: i)) containsPoint: aPoint) ifTrue: [
+				^ frame ].
 			i := i - 1 ].
 	^ nil
 ]
@@ -593,6 +616,32 @@ MMCFlameRuler >> geometry: aGeometry [
 	cursorFrames := nil.
 	self changed.
 	self paragraphProvider ifNotNil: [ :provider | provider manageLayout ]
+]
+
+{ #category : 'geometry' }
+MMCFlameRuler >> groupOutlineBoundsOf: aFrame [
+	"The screen rectangle of the dashed outline of the group of aFrame (see MMCFlameLayout class>>groupOutlineBoundsLeft:width:firstLineTop:lastLineBottom:): its column from the top of the first line of the group to the bottom of its last line. Nil when the frame is alone or the text is not laid out. Purely decorative: not a target of the mouse."
+
+	| first last |
+	aFrame isGrouped ifFalse: [ ^ nil ].
+	spansLines ifNil: [ ^ nil ].
+	(aFrame groupLastLine <= spansLines size and: [
+		 aFrame groupFirstLine >= 1 ]) ifFalse: [ ^ nil ].
+	first := spansLines at: aFrame groupFirstLine.
+	last := spansLines at: aFrame groupLastLine.
+	^ (MMCFlameLayout
+		   groupOutlineBoundsLeft: (self columnLeftOf: aFrame column)
+		   width: self columnWidth
+		   firstLineTop: first top rounded
+		   lastLineBottom: last bottom rounded) translateBy:
+		  self scrollShift
+]
+
+{ #category : 'drawing' }
+MMCFlameRuler >> groupOutlineColor [
+	"The colour of the dashed outline of the groups: a mid grey, semi-transparent."
+
+	^ (Color gray: 0.6) alpha: 0.75
 ]
 
 { #category : 'handle' }
@@ -728,14 +777,14 @@ MMCFlameRuler >> level [
 
 { #category : 'alignment' }
 MMCFlameRuler >> lineIndexBelow: aNumber [
-	"Index of the first paragraph line whose bottom (coordinates of the paragraph) is not above aNumber (binary search); the number of lines + 1 when there is none. The text must be laid out."
+	"Index of the first paragraph line containing aNumber or lying below it (binary search), i.e. whose bottom (coordinates of the paragraph) is strictly greater than aNumber; the number of lines + 1 when there is none. Convention: a line occupies [top, bottom), top inclusive and bottom EXCLUSIVE. The text must be laid out."
 
 	| low high middle |
 	low := 1.
 	high := spansLines size + 1.
 	[ low < high ] whileTrue: [
 			middle := low + high // 2.
-			(spansLines at: middle) bottom < aNumber
+			(spansLines at: middle) bottom <= aNumber
 				ifTrue: [ low := middle + 1 ]
 				ifFalse: [ high := middle ] ].
 	^ low
@@ -975,28 +1024,6 @@ MMCFlameRuler >> side [
 		  ifFalse: [ #right ]
 ]
 
-{ #category : 'geometry' }
-MMCFlameRuler >> subLeftOf: aFrame columnLeft: aLeft width: aWidth [
-
-	^ MMCFlameLayout
-		  subBoxLeftOf: aLeft
-		  width: aWidth
-		  slot: aFrame subSlot
-		  count: aFrame subSlotCount
-		  mirrored: self isMirrored
-]
-
-{ #category : 'geometry' }
-MMCFlameRuler >> subRightOf: aFrame columnLeft: aLeft width: aWidth [
-
-	^ MMCFlameLayout
-		  subBoxRightOf: aLeft
-		  width: aWidth
-		  slot: aFrame subSlot
-		  count: aFrame subSlotCount
-		  mirrored: self isMirrored
-]
-
 { #category : 'cursor' }
 MMCFlameRuler >> textSelectionChanged [
 	"The cursor or the selection of the text moved (RubSelectionChanged)."
@@ -1082,8 +1109,8 @@ MMCFlameRuler >> visibleLinesIn: aRectangle [
 	first := self lineIndexBelow: aRectangle top - shift.
 	first > spansLines size ifTrue: [ ^ nil ].
 	^ first to:
-		  ((self lineIndexBelow: aRectangle bottom - shift + 1) min:
-			   spansLines size)
+	  ((self lineIndexBelow: aRectangle bottom - shift) min:
+		   spansLines size)
 ]
 
 { #category : 'layout' }
