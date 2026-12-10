@@ -103,6 +103,19 @@ MMCCoveragePresenterLayersTextTest >> addOneLineAndLongNamedRegions [
 		to: (self lineStart: 38) - 1
 ]
 
+{ #category : 'tests - frame search' }
+MMCCoveragePresenterLayersTextTest >> addSiblingInvocationsOnOneLine [
+	"Three methods side by side on the line 150 of g/G.java, inside outerM (to call after #addNestedRegionsOnManyLines, before the presenter is created): they collide in their column and are cut in three sub-boxes."
+
+	#( #( #sibA 0 4 ) #( #sibB 5 9 ) #( #sibC 10 14 ) ) do: [ :each |
+			self
+				add: FamixJavaMethod
+				named: each first asString
+				on: 'g/G.java'
+				from: (self lineStart: 150) + each second
+				to: (self lineStart: 150) + each third ]
+]
+
 { #category : 'tests - wrap and scroll bar' }
 MMCCoveragePresenterLayersTextTest >> addSingleLongLineFile [
 	"f/F.java: one line of 3000 characters holding the method wholeLine (1 to 2000) and the method startOfLine (1 to 100). To call before the presenter is created."
@@ -1300,6 +1313,35 @@ MMCCoveragePresenterLayersTextTest >> testFrameAtPointIsTheOneOfAnExhaustiveSear
 				self waitUpTo: 500 until: [ false ].
 				hits := self assertFrameAtPointAgreesWithTheExhaustiveSearchIn: presenter.
 				self assert: hits > 0 ] ]
+]
+
+{ #category : 'tests - frame search' }
+MMCCoveragePresenterLayersTextTest >> testFrameAtPointIsTheOneOfAnExhaustiveSearchWithSiblingsOnOneLine [
+	"Same property as testFrameAtPointIsTheOneOfAnExhaustiveSearchBeforeAndAfterScrolling with three sibling methods sharing a line (sub-slots): the binary search plus the pick by slot still answers what the pass over all the sub-boxes answers."
+
+	| presenter pane hits ruler |
+	self addManyLinesFile.
+	self addNestedRegionsOnManyLines.
+	self addSiblingInvocationsOnOneLine.
+	presenter := self newPresenter.
+	presenter showFile: (self fileNamed: 'G.java' of: presenter).
+	self withOpenWindowOf: presenter do: [ :window |
+			self openLayersOf: presenter.
+			ruler := presenter layersPresenter flameRuler.
+			self
+				assert:
+				(ruler layout frames count: [ :each | each subSlotCount = 3 ])
+				equals: 3.
+			hits := self assertFrameAtPointAgreesWithTheExhaustiveSearchIn:
+				        presenter.
+			self assert: hits > 20.
+			pane := self scrollPaneOf: presenter.
+			#( 0.3 0.5 0.7 1 ) do: [ :value |
+					pane vScrollbarValue: value.
+					self waitUpTo: 500 until: [ false ].
+					hits := self assertFrameAtPointAgreesWithTheExhaustiveSearchIn:
+						        presenter.
+					self assert: hits > 0 ] ]
 ]
 
 { #category : 'tests' }

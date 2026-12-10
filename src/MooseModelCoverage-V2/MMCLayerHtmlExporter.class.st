@@ -61,11 +61,11 @@ button:focus-visible { outline: 2px solid #3b82f6; }
 .m { position: absolute; left: 0; right: 0; border: 2px solid var(--accent); }
 .m::before { content: ""; position: absolute; inset: 0; background: var(--accent); opacity: 0.15; }
 #flame { position: sticky; right: 0; z-index: 3; flex: none; width: calc(var(--colw) * var(--cols)); background: var(--bg); border-left: 1px solid var(--line); user-select: none; cursor: pointer; }
-.f { position: absolute; width: var(--colw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35); }
+.f { position: absolute; width: var(--fw, var(--colw)); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35); }
 .f.leaf { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35), inset 0 0 0 2px rgba(255, 255, 255, 0.7); }
 .f.acc, .f.leaf.acc { box-shadow: inset 0 0 0 2px var(--accent); }
-.n { display: none; position: sticky; top: 2px; width: var(--colw); max-height: min(calc(100% - 4px), calc(var(--vh) - 4px)); writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--lfs); line-height: var(--colw); text-align: start; pointer-events: none; }
-#flame.names .n { display: block; }
+.n { display: none; position: sticky; top: 2px; width: var(--fw, var(--colw)); max-height: min(calc(100% - 4px), calc(var(--vh) - 4px)); writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--lfs); line-height: var(--fw, var(--colw)); text-align: start; pointer-events: none; }
+#flame.names .f:not(.nw) .n { display: block; }
 #tooltip { position: fixed; z-index: 10; pointer-events: none; max-width: 520px; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 12px; white-space: pre-wrap; word-break: break-all; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); }
 [hidden] { display: none !important; }'
 ]
@@ -311,7 +311,7 @@ function renderFlame() {
 	var html = [];
 	frames.forEach(function (f, k) {
 		var e = entityOf(f);
-		html.push("<div class=\"f" + (f.leaf ? " leaf" : "") + "\" data-i=\"" + k + "\" style=\"left:calc(var(--colw) * " + (f.column - 1) + ");" + frameBox(f)
+		html.push("<div class=\"f" + (f.leaf ? " leaf" : "") + "\" data-i=\"" + k + "\" style=\"left:calc(var(--colw) * " + (f.column - 1) + " + var(--colw) * " + f.subSlot + " / " + f.subSlotCount + ");--fw:calc(var(--colw) / " + f.subSlotCount + ");" + frameBox(f)
 			+ ";background:" + f.color + ";color:" + textColorFor(f.color) + "\"><span class=\"n\">" + esc(e ? e.short : "?") + "</span></div>");
 	});
 	flameEl.innerHTML = html.join("");
@@ -348,6 +348,11 @@ function setColumnWidth(w) {
 	colw = w;
 	root.style.setProperty("--colw", w + "px");
 	flameEl.classList.toggle("names", w >= L.labelFontHeight + 2);
+	frames.forEach(function (f, k) {
+		if (!frameEls[k]) { return; }
+		var wpx = Math.floor(w * (f.subSlot + 1) / f.subSlotCount) - Math.floor(w * f.subSlot / f.subSlotCount);
+		frameEls[k].classList.toggle("nw", wpx < L.labelFontHeight + 2);
+	});
 	document.getElementById("colwValue").textContent = w + " px";
 }
 '
@@ -510,7 +515,7 @@ MMCLayerHtmlExporter >> flameLayout [
 
 { #category : 'data' }
 MMCLayerHtmlExporter >> framesData [
-	"Answer one Dictionary per frame of the flame layout (the rectangles of the diagram): column (1 for the outermost nesting, the leftmost), firstLine, lastLine, first and last (the interval of characters), characters, depth (the column), leaf, entity (index in entities, nil without entity) and color (the color of the type, see hexColorForType:depth:). The order is the one of MMCFlameLayout>>frames."
+	"Answer one Dictionary per frame of the flame layout (the rectangles of the diagram): column (1 for the outermost nesting, the leftmost), firstLine, lastLine, first and last (the interval of characters), characters, depth (the column), leaf, subSlot and subSlotCount (the width of the column is cut into subSlotCount parts, the frame takes the part subSlot, 0-based from the left: see MMCFlameFrame>>subSlot), entity (index in entities, nil without entity) and color (the color of the type, see hexColorForType:depth:). The order is the one of MMCFlameLayout>>frames."
 
 	^ self flameLayout frames collect: [ :frame |
 			  Dictionary new
@@ -522,6 +527,8 @@ MMCLayerHtmlExporter >> framesData [
 				  at: 'characters' put: frame characterCount;
 				  at: 'depth' put: frame depth;
 				  at: 'leaf' put: frame isLeaf;
+				  at: 'subSlot' put: frame subSlot;
+				  at: 'subSlotCount' put: frame subSlotCount;
 				  at: 'entity'
 				  put:
 					  (frame entity ifNotNil: [ :entity |
@@ -541,10 +548,10 @@ MMCLayerHtmlExporter >> heatColorBlock: aBlock [
 
 { #category : 'data' }
 MMCLayerHtmlExporter >> heatColorForDepth: aDepth [
-	"From yellow (depth 1) to red (depth 6 and more): the one of the Layers tab (MMCCoveragePresenter>>heatColorForDepth:), given by heatColorBlock, else the same rule."
+	"From yellow (depth 1) to red (depth 6 and more): the one of the Layers tab (MMCCoveragePresenter>>heatColorForDepth:), given by heatColorBlock, else the shared rule of MMCFlameRuler class>>heatColorForDepth:."
 
 	heatColorBlock ifNotNil: [ ^ heatColorBlock value: aDepth ].
-	^ Color h: 60 - ((aDepth - 1 min: 5) * 12) s: 0.85 v: 0.95
+	^ MMCFlameRuler heatColorForDepth: aDepth
 ]
 
 { #category : 'data' }

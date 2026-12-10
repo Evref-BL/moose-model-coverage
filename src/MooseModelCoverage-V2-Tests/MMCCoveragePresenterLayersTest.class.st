@@ -341,6 +341,11 @@ MMCCoveragePresenterLayersTest >> testFlatPageProvidesTheSameTextPresenter [
 	self
 		assert:
 		presenter notebookPresenter pages first presenterProvider value
+		identicalTo: presenter codePanel.
+	self
+		assert:
+			presenter notebookPresenter pages first presenterProvider value
+				textPresenter
 		identicalTo: text.
 	self
 		assert:
@@ -966,16 +971,19 @@ MMCCoveragePresenterLayersTest >> testTheLayersKeyIsNotCurrentBeforeTheFirstBuil
 { #category : 'tests - tabs' }
 MMCCoveragePresenterLayersTest >> testTheTextPresenterIsTheSameAfterTheTabChanges [
 
-	| presenter text |
+	| presenter text panel |
 	presenter := self newPresenter.
 	text := presenter textPresenter.
+	panel := presenter codePanel.
 	presenter selectLayersTab.
 	presenter selectFlatTab.
 	self assert: presenter textPresenter identicalTo: text.
+	self assert: presenter codePanel identicalTo: panel.
 	self
 		assert:
 		presenter notebookPresenter pages first presenterProvider value
-		identicalTo: text
+		identicalTo: panel.
+	self assert: panel textPresenter identicalTo: text
 ]
 
 { #category : 'tests - behaviour' }

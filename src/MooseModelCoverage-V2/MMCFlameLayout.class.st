@@ -190,6 +190,58 @@ MMCFlameLayout class >> rulerWidthFor: totalWidth fraction: aFraction columns: c
 	^ wanted max: columnCount * minWidth + chromeWidth
 ]
 
+{ #category : 'geometry' }
+MMCFlameLayout class >> slotAtX: anX columnLeft: aColumnLeft width: aWidth count: aCount mirrored: aBoolean [
+	"Pure. The part (0-based slot, in the order of the text) of the column box cut into aCount parts that contains anX, nil when anX is outside of the column box. The inverse of #subBoxLeftOf:width:slot:count:mirrored:. Where parts overlap (columns narrower than their count in pixels) the last one wins."
+
+	| guess found |
+	(anX >= aColumnLeft and: [ anX < (aColumnLeft + aWidth) ]) ifFalse: [
+		^ nil ].
+	guess := anX - aColumnLeft * aCount // aWidth.
+	found := nil.
+	(guess - 1 max: 0) to: (guess + 1 min: aCount - 1) do: [ :physical |
+			| slot |
+			slot := aBoolean
+				        ifTrue: [ aCount - 1 - physical ]
+				        ifFalse: [ physical ].
+			(anX >= (self
+				  subBoxLeftOf: aColumnLeft
+				  width: aWidth
+				  slot: slot
+				  count: aCount
+				  mirrored: aBoolean) and: [
+					 anX < (self
+						  subBoxRightOf: aColumnLeft
+						  width: aWidth
+						  slot: slot
+						  count: aCount
+						  mirrored: aBoolean) ]) ifTrue: [ found := slot ] ].
+	^ found
+]
+
+{ #category : 'geometry' }
+MMCFlameLayout class >> subBoxLeftOf: aColumnLeft width: aWidth slot: aSlot count: aCount mirrored: aBoolean [
+	"Pure. The left x of the part aSlot (0-based, in the order of the text) of the column box [aColumnLeft, aColumnLeft + aWidth) cut into aCount parts. The parts tile the column exactly (integer maths); mirrored mode reverses their order (the first in the text is on the right). A part is at least one pixel wide (see #subBoxRightOf:width:slot:count:mirrored:)."
+
+	| physical |
+	physical := aBoolean
+		            ifTrue: [ aCount - 1 - aSlot ]
+		            ifFalse: [ aSlot ].
+	^ aColumnLeft + (aWidth * physical // aCount)
+]
+
+{ #category : 'geometry' }
+MMCFlameLayout class >> subBoxRightOf: aColumnLeft width: aWidth slot: aSlot count: aCount mirrored: aBoolean [
+	"Pure. The right x (excluded) of the part, see #subBoxLeftOf:width:slot:count:mirrored:. At least one pixel right of its left."
+
+	| physical |
+	physical := aBoolean
+		            ifTrue: [ aCount - 1 - aSlot ]
+		            ifFalse: [ aSlot ].
+	^ aColumnLeft + (aWidth * (physical + 1) // aCount) max:
+		  aColumnLeft + (aWidth * physical // aCount) + 1
+]
+
 { #category : 'accessing' }
 MMCFlameLayout >> byEntity [
 
@@ -212,6 +264,13 @@ MMCFlameLayout >> byLine [
 MMCFlameLayout >> clampLine: anInteger [
 
 	^ ((anInteger ifNil: [ 1 ]) max: 1) min: lineCount
+]
+
+{ #category : 'private' }
+MMCFlameLayout >> closeSubSlotCluster: aCollection count: anInteger [
+	"Every frame of the cluster is cut into anInteger parts."
+
+	aCollection do: [ :each | each subSlotCount: (anInteger max: 1) ]
 ]
 
 { #category : 'accessing' }
@@ -272,6 +331,50 @@ MMCFlameLayout >> computeFramesOfBands: someBands profile: aProfile lineOf: aBlo
 							 depth: column;
 							 yourself) ] ].
 	^ result asArray
+]
+
+{ #category : 'private' }
+MMCFlameLayout >> computeSubSlotsOfColumn: aCollection [
+	"See #computeSubSlotsOfFrames:."
+
+	| sorted slotEnds cluster clusterEnd |
+	aCollection size < 2 ifTrue: [ ^ self ].
+	sorted := aCollection asArray sort: [ :a :b |
+			          a firstLine < b firstLine or: [
+				          a firstLine = b firstLine and: [
+					          a interval first <= b interval first ] ] ].
+	slotEnds := OrderedCollection new.
+	cluster := OrderedCollection new.
+	clusterEnd := 0.
+	sorted do: [ :each |
+			| slot |
+			each firstLine > clusterEnd ifTrue: [
+					self closeSubSlotCluster: cluster count: slotEnds size.
+					cluster := OrderedCollection new.
+					slotEnds := OrderedCollection new ].
+			slot := slotEnds
+				        detectIndex: [ :end | end < each firstLine ]
+				        ifNone: [
+						        slotEnds add: 0.
+						        slotEnds size ].
+			slotEnds at: slot put: each lastLine.
+			each subSlot: slot - 1.
+			cluster add: each.
+			clusterEnd := cluster size = 1
+				              ifTrue: [ each lastLine ]
+				              ifFalse: [ clusterEnd max: each lastLine ] ].
+	self closeSubSlotCluster: cluster count: slotEnds size
+]
+
+{ #category : 'private' }
+MMCFlameLayout >> computeSubSlotsOfFrames: someFrames [
+	"Cut the width of each column among the frames of the column that share lines. Per column (sort by first line then first character, then one sweep): the frames are grouped in clusters of frames linked by overlapping lines (inclusive spans: two frames touching on a line overlap). In a cluster a frame takes the smallest sub slot not used by an earlier frame of the cluster whose lines overlap its own; the count of every frame of the cluster is the number of slots the cluster uses (the largest number of frames of the cluster covering one line), so that slot < count, all the frames of a cluster have the same width and the boxes of overlapping frames are disjoint. A frame alone keeps slot 0 of 1. Near linear: a sort and a sweep per column."
+
+	| columns |
+	columns := (1 to: columnCount) collect: [ :each |
+		           OrderedCollection new ].
+	someFrames do: [ :each | (columns at: each column) add: each ].
+	columns do: [ :inColumn | self computeSubSlotsOfColumn: inColumn ]
 ]
 
 { #category : 'accessing' }
@@ -336,5 +439,6 @@ MMCFlameLayout >> setProfile: aProfile lineCount: anInteger lineOf: aBlock [
 	frames := self
 		          computeFramesOfBands: bands
 		          profile: aProfile
-		          lineOf: aBlock
+		          lineOf: aBlock.
+	self computeSubSlotsOfFrames: frames
 ]

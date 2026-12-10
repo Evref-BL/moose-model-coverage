@@ -12,7 +12,9 @@ Class {
 		'region',
 		'isLeaf',
 		'interval',
-		'depth'
+		'depth',
+		'subSlot',
+		'subSlotCount'
 	],
 	#category : 'MooseModelCoverage-V2',
 	#package : 'MooseModelCoverage-V2'
@@ -145,4 +147,30 @@ MMCFlameFrame >> region [
 MMCFlameFrame >> region: aRegion [
 
 	region := aRegion
+]
+
+{ #category : 'accessing' }
+MMCFlameFrame >> subSlot [
+	"The 0-based place of the frame among the frames of its column that share its lines (left to right in the order of the text); 0 when it never collides."
+
+	^ subSlot ifNil: [ 0 ]
+]
+
+{ #category : 'accessing' }
+MMCFlameFrame >> subSlot: anInteger [
+
+	subSlot := anInteger
+]
+
+{ #category : 'accessing' }
+MMCFlameFrame >> subSlotCount [
+	"The number of parts the width of the column is cut into for this frame (at least 1, greater than subSlot): the largest number of frames of the column covering one of its lines."
+
+	^ subSlotCount ifNil: [ 1 ]
+]
+
+{ #category : 'accessing' }
+MMCFlameFrame >> subSlotCount: anInteger [
+
+	subSlotCount := anInteger
 ]

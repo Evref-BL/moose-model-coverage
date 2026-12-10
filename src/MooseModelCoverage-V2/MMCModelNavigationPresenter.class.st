@@ -19,7 +19,11 @@ Class {
 		'warningIconBlock',
 		'contextMenuBlock',
 		'isSynchronizing',
-		'showsWholeModelToggle'
+		'showsWholeModelToggle',
+		'extraMenuItemsBlock',
+		'inspectAction',
+		'showsStatus',
+		'realignWrapper'
 	],
 	#category : 'MooseModelCoverage-V2',
 	#package : 'MooseModelCoverage-V2'
@@ -65,11 +69,13 @@ MMCModelNavigationPresenter >> colorFor: anEntity [
 		  ifFalse: [ self uncoveredColor ]
 ]
 
-{ #category : 'tree' }
+{ #category : 'context menu' }
 MMCModelNavigationPresenter >> contextMenu [
+	"Answer a NEW menu for the entity selected in the tree (nil selection allowed): the one of #contextMenuBlock: when set (full override), the default menu otherwise (see #defaultContextMenu)."
 
-	^ contextMenuBlock ifNotNil: [
-		  contextMenuBlock cull: self selectedEntity ]
+	^ contextMenuBlock
+		  ifNil: [ self defaultContextMenu ]
+		  ifNotNil: [ contextMenuBlock cull: self selectedEntity ]
 ]
 
 { #category : 'accessing' }
@@ -77,6 +83,29 @@ MMCModelNavigationPresenter >> contextMenuBlock: aBlock [
 	"aBlock is evaluated with the selected entity (or nil) at each popup and answers a SpMenuPresenter, or nil for no menu."
 
 	contextMenuBlock := aBlock
+]
+
+{ #category : 'context menu' }
+MMCModelNavigationPresenter >> defaultContextMenu [
+	"Answer a new menu with one group: Inspect (enabled when an entity is selected), then the items of #extraMenuItemsBlock: (each answered element is either a SpMenuItemPresenter or a one-argument block configuring a new item, like the argument of SpMenuGroupPresenter>>addItem:). A fresh menu is built at each popup so that the enabled states follow the selection."
+
+	| entity extras menu |
+	entity := self selectedEntity.
+	extras := extraMenuItemsBlock
+		          ifNil: [ #(  ) ]
+		          ifNotNil: [ extraMenuItemsBlock cull: entity ].
+	menu := SpMenuPresenter new.
+	menu addGroup: [ :group |
+			group addItem: [ :item |
+					item
+						name: 'Inspect';
+						enabled: entity notNil;
+						action: [ self inspectSelectedEntity ] ].
+			(extras ifNil: [ #(  ) ]) do: [ :each |
+					each isBlock
+						ifTrue: [ group addItem: each ]
+						ifFalse: [ group addMenuItem: each ] ] ].
+	^ menu
 ]
 
 { #category : 'synchronisation' }
@@ -125,11 +154,19 @@ MMCModelNavigationPresenter >> entityLabelFor: anEntity [
 	  , (navigator labelOf: anEntity)
 ]
 
-{ #category : 'initialization' }
+{ #category : 'context menu' }
+MMCModelNavigationPresenter >> extraMenuItemsBlock: aBlock [
+	"aBlock is evaluated with the selected entity (or nil) at each popup of the default menu and answers a collection of items added after Inspect, in the same group: SpMenuItemPresenters or one-argument blocks configuring an item (name:, enabled:, action:). Ignored when #contextMenuBlock: is set."
+
+	extraMenuItemsBlock := aBlock
+]
+
+{ #category : 'context menu' }
 MMCModelNavigationPresenter >> initialize [
 
 	isSynchronizing := false.
 	showsWholeModelToggle := false.
+	showsStatus := true.
 	emptyMessage := 'No Moose model'.
 	emptyRootsMessage := 'No entity of the model is anchored in this file'.
 	super initialize
@@ -162,6 +199,29 @@ MMCModelNavigationPresenter >> initializePresenters [
 	self rebuildLayout
 ]
 
+{ #category : 'context menu' }
+MMCModelNavigationPresenter >> inspectAction [
+
+	^ inspectAction ifNil: [ [ :entity | entity inspect ] ]
+]
+
+{ #category : 'context menu' }
+MMCModelNavigationPresenter >> inspectAction: aBlock [
+	"aBlock is evaluated with the entity by the Inspect item of the default menu (default: entity inspect)."
+
+	inspectAction := aBlock
+]
+
+{ #category : 'context menu' }
+MMCModelNavigationPresenter >> inspectSelectedEntity [
+	"Evaluate the inspect action (default: open the Pharo inspector) on the selected entity; do nothing without selection. The selection state is untouched."
+
+	| entity |
+	entity := self selectedEntity.
+	entity ifNil: [ ^ self ].
+	self inspectAction value: entity
+]
+
 { #category : 'synchronisation' }
 MMCModelNavigationPresenter >> isSynchronizing [
 
@@ -189,25 +249,37 @@ MMCModelNavigationPresenter >> onSelect: aBlock [
 	selectBlock := aBlock
 ]
 
-{ #category : 'synchronisation' }
+{ #category : 'selection' }
 MMCModelNavigationPresenter >> realignTreeSelectionOn: anEntity [
-	"Select anEntity again and align the FastTable row on it, without echo."
+	"Select anEntity again and align the FastTable row on it, without echo (inside the #realignWrapper: when set)."
 
-	self synchronizingDo: [
-			self selectPathOf: anEntity.
-			self alignTreeWidgetOn: anEntity ]
+	| realign |
+	realign := [
+		           self synchronizingDo: [
+				           self selectPathOf: anEntity.
+				           self alignTreeWidgetOn: anEntity ] ].
+	realignWrapper
+		ifNil: [ realign value ]
+		ifNotNil: [ realignWrapper value: realign ]
 ]
 
-{ #category : 'initialization' }
+{ #category : 'selection' }
+MMCModelNavigationPresenter >> realignWrapper: aBlock [
+	"aBlock is evaluated with a zero-argument block performing the realignment of #realignTreeSelectionOn: and decides how it runs. An owner that has its own synchronisation flag (its tree event handler ignores the events of the realignment) runs it inside, then does what must follow (e.g. put the entity forward)."
+
+	realignWrapper := aBlock
+]
+
+{ #category : 'context menu' }
 MMCModelNavigationPresenter >> rebuildLayout [
-	"Vertical layout: the tree (expanding) over the status label, with the optional check box on top."
+	"Vertical layout: the optional check box on top, the tree (expanding), then the status label when shown."
 
 	| box |
 	box := SpBoxLayout newTopToBottom.
 	showsWholeModelToggle ifTrue: [
 		box add: wholeModelTogglePresenter expand: false ].
 	box add: treePresenter.
-	box add: statusPresenter expand: false.
+	showsStatus ifTrue: [ box add: statusPresenter expand: false ].
 	self layout: box
 ]
 
@@ -253,6 +325,14 @@ MMCModelNavigationPresenter >> selectedEntity [
 	^ [ treePresenter selection selectedItem ]
 		  on: SubscriptOutOfBounds
 		  do: [ :error | nil ]
+]
+
+{ #category : 'context menu' }
+MMCModelNavigationPresenter >> showsStatus: aBoolean [
+	"Whether the status label is part of the layout of this presenter (default true, below the tree). An owner that places #statusPresenter itself passes false."
+
+	showsStatus := aBoolean.
+	self rebuildLayout
 ]
 
 { #category : 'accessing' }

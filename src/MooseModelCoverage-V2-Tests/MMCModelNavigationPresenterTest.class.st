@@ -210,9 +210,22 @@ MMCModelNavigationPresenterTest >> testNilNavigatorIsAllowedAtCreation [
 ]
 
 { #category : 'tests' }
-MMCModelNavigationPresenterTest >> testNoContextMenuBlockGivesNoMenu [
+MMCModelNavigationPresenterTest >> testNoContextMenuBlockGivesTheDefaultMenu [
+	"Without contextMenuBlock: the default menu is answered: Inspect only, enabled iff an entity is selected."
 
-	self assert: presenter contextMenu isNil
+	| menu item |
+	menu := presenter contextMenu.
+	self assert: menu isNotNil.
+	item := menu menuGroups first menuItems first.
+	self assert: item name equals: 'Inspect'.
+	self deny: menu menuGroups first menuItems first isEnabled value.
+	self userSelect: (self entity: #alpha).
+	menu := presenter contextMenu.
+	self assert: menu menuGroups size equals: 1.
+	self assert: menu menuGroups first menuItems size equals: 1.
+	item := menu menuGroups first menuItems first.
+	self assert: item name equals: 'Inspect'.
+	self assert: item isEnabled value
 ]
 
 { #category : 'tests' }

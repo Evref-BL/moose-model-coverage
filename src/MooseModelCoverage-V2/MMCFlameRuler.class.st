@@ -34,10 +34,41 @@ Class {
 	#package : 'MooseModelCoverage-V2'
 }
 
+{ #category : 'shared setup' }
+MMCFlameRuler class >> configureGeometry: aGeometry fitHeight: aHeight palette: aPalette [
+	"Configure aGeometry (nil accepted: answered as is) to be drawn by a flame ruler: fit to aHeight, region color by type and depth in aPalette, heat color by depth. Answer aGeometry."
+
+	| typeName |
+	aGeometry ifNil: [ ^ nil ].
+	typeName := self typeNameBlock.
+	aGeometry
+		fitHeight: aHeight;
+		colorBlock: [ :region :row |
+			aPalette
+				colorForType: (typeName value: region entity)
+				depth: row - 1 ];
+		heatColorBlock: [ :depth | self heatColorForDepth: depth ].
+	^ aGeometry
+]
+
+{ #category : 'shared setup' }
+MMCFlameRuler class >> heatColorForDepth: aDepth [
+	"From yellow (depth 1) to red (depth 6 and more): the heat color of a depth, shared by the flames, the tints and the legend of the layers."
+
+	^ Color h: 60 - ((aDepth - 1 min: 5) * 12) s: 0.85 v: 0.95
+]
+
 { #category : 'accessing' }
 MMCFlameRuler class >> key [
 
 	^ #flameDiagram
+]
+
+{ #category : 'shared setup' }
+MMCFlameRuler class >> typeNameBlock [
+	"The one-argument block answering the type name of an entity (nil for nil): the key of the palette colors."
+
+	^ [ :entity | entity ifNotNil: [ MMCTypeName ofClass: entity class ] ]
 ]
 
 { #category : 'drawing' }
@@ -124,19 +155,15 @@ MMCFlameRuler >> boundsOf: aFrame [
 
 { #category : 'geometry' }
 MMCFlameRuler >> boundsOf: aFrame firstLine: aFirstLine lastLine: aLastLine [
-	"The screen rectangle of aFrame whose paragraph lines are aFirstLine to aLastLine (see #boundsOf:). The text must be laid out."
+	"The screen rectangle of aFrame whose paragraph lines are aFirstLine to aLastLine (see #boundsOf:). The text must be laid out. The box of its column is cut horizontally among the frames sharing its lines (see MMCFlameLayout class>>subBoxLeftOf:width:slot:count:mirrored:); a frame alone has the whole column."
 
 	| left width |
 	width := self columnWidth.
-	left := MMCFlameLayout
-		        leftOfColumn: aFrame column
-		        width: width
-		        padding: self horizontalPadding
-		        from: self bounds left
-		        right: self bounds right
-		        mirrored: self isMirrored.
-	^ (left @ (spansLines at: aFirstLine) top corner:
-		   left + width @ (spansLines at: aLastLine) bottom) translateBy:
+	left := self columnLeftOf: aFrame column.
+	^ ((self subLeftOf: aFrame columnLeft: left width: width)
+	   @ (spansLines at: aFirstLine) top corner:
+		   (self subRightOf: aFrame columnLeft: left width: width)
+		   @ (spansLines at: aLastLine) bottom) translateBy:
 		  self scrollShift
 ]
 
@@ -169,6 +196,19 @@ MMCFlameRuler >> columnIndex [
 							                  (ranges at: frame) first ]).
 						                 (all collect: [ :frame |
 							                  (ranges at: frame) last ]) } ] ]
+]
+
+{ #category : 'geometry' }
+MMCFlameRuler >> columnLeftOf: aColumn [
+	"The left x of the box of the column aColumn (see MMCFlameLayout class>>leftOfColumn:width:padding:from:right:mirrored:)."
+
+	^ MMCFlameLayout
+		  leftOfColumn: aColumn
+		  width: self columnWidth
+		  padding: self horizontalPadding
+		  from: self bounds left
+		  right: self bounds right
+		  mirrored: self isMirrored
 ]
 
 { #category : 'accessing' }
@@ -423,9 +463,9 @@ MMCFlameRuler >> flameFraction: aNumberOrNil [
 
 { #category : 'geometry' }
 MMCFlameRuler >> frameAtPoint: aPoint [
-	"Answer the frame under aPoint (screen coordinates), or nil: the one of the column of the point covering its line, the one starting last (the top one). Binary search, whatever the number of frames."
+	"Answer the frame under aPoint (screen coordinates), or nil: among the frames of the column of the point covering its line (they share the width of the column, see MMCFlameFrame>>subSlot), the one whose part of the column contains the point. Binary search of the last frame starting at or before the line, then a scan back over the frames still covering it: O(log n + k) whatever the number of frames."
 
-	| column data line frames firsts lasts low high i |
+	| column data line frames firsts lasts low high i left width |
 	layout ifNil: [ ^ nil ].
 	column := MMCFlameLayout
 		          columnAtX: aPoint x
@@ -452,9 +492,20 @@ MMCFlameRuler >> frameAtPoint: aPoint [
 			(firsts at: i) <= line
 				ifTrue: [ low := i ]
 				ifFalse: [ high := i - 1 ] ].
-	^ (low >= 1 and: [ (lasts at: low) >= line ])
-		  ifTrue: [ frames at: low ]
-		  ifFalse: [ nil ]
+	width := self columnWidth.
+	left := self columnLeftOf: column.
+	i := low.
+	[ i >= 1 and: [ (lasts at: i) >= line ] ] whileTrue: [
+			| frame |
+			frame := frames at: i.
+			(MMCFlameLayout
+				 slotAtX: aPoint x
+				 columnLeft: left
+				 width: width
+				 count: frame subSlotCount
+				 mirrored: self isMirrored) = frame subSlot ifTrue: [ ^ frame ].
+			i := i - 1 ].
+	^ nil
 ]
 
 { #category : 'alignment' }
@@ -924,6 +975,28 @@ MMCFlameRuler >> side [
 		  ifFalse: [ #right ]
 ]
 
+{ #category : 'geometry' }
+MMCFlameRuler >> subLeftOf: aFrame columnLeft: aLeft width: aWidth [
+
+	^ MMCFlameLayout
+		  subBoxLeftOf: aLeft
+		  width: aWidth
+		  slot: aFrame subSlot
+		  count: aFrame subSlotCount
+		  mirrored: self isMirrored
+]
+
+{ #category : 'geometry' }
+MMCFlameRuler >> subRightOf: aFrame columnLeft: aLeft width: aWidth [
+
+	^ MMCFlameLayout
+		  subBoxRightOf: aLeft
+		  width: aWidth
+		  slot: aFrame subSlot
+		  count: aFrame subSlotCount
+		  mirrored: self isMirrored
+]
+
 { #category : 'cursor' }
 MMCFlameRuler >> textSelectionChanged [
 	"The cursor or the selection of the text moved (RubSelectionChanged)."
@@ -953,11 +1026,8 @@ MMCFlameRuler >> typeNameBlock: aBlock [
 
 { #category : 'events' }
 MMCFlameRuler >> typeNameOfEntity: anEntity [
-
 	anEntity ifNil: [ ^ '?' ].
-	^ [
-		  (typeNameBlock ifNil: [
-			   [ :each | MMCTypeName ofClass: each class ] ]) value: anEntity ]
+	^ [ (typeNameBlock ifNil: [ self class typeNameBlock ]) value: anEntity ]
 		  on: Error
 		  do: [ :error | anEntity class name ]
 ]

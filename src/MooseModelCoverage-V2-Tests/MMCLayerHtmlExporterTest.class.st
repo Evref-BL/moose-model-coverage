@@ -563,6 +563,20 @@ MMCLayerHtmlExporterTest >> testFrameColorComesFromThePaletteForTheTypeAndTheCol
 ]
 
 { #category : 'tests' }
+MMCLayerHtmlExporterTest >> testFramesCarryTheSubSlotsOfTheSiblingsSharingLines [
+	"In the standard file the class is alone in column 1 and the methods m1 (line 1) and m2 (lines 1-2) collide in column 2."
+
+	| frames |
+	frames := self standardExporter dataStructure at: 'frames'.
+	self
+		assert: (frames collect: [ :each | each at: 'subSlot' ])
+		equals: #( 0 0 1 ).
+	self
+		assert: (frames collect: [ :each | each at: 'subSlotCount' ])
+		equals: #( 1 2 2 )
+]
+
+{ #category : 'tests' }
 MMCLayerHtmlExporterTest >> testFramesCharacterIntervalsAndLineNumbers [
 
 	| exporter frame |
@@ -619,12 +633,27 @@ MMCLayerHtmlExporterTest >> testFramesHaveTheExpectedKeysAndTypes [
 				assert: each keys asSortedCollection asArray
 				equals:
 					#( 'characters' 'color' 'column' 'depth' 'entity' 'first' 'firstLine'
-					   'last' 'lastLine' 'leaf' ).
+					   'last' 'lastLine' 'leaf' 'subSlot' 'subSlotCount' ).
 			#( 'column' 'depth' 'first' 'last' 'firstLine' 'lastLine'
-			   'characters' ) do: [ :key |
+			   'characters' 'subSlot' 'subSlotCount' ) do: [ :key |
 				self assert: (each at: key) isInteger ].
+			self assert: (each at: 'subSlot') >= 0.
+			self assert: (each at: 'subSlotCount') >= 1.
+			self assert: (each at: 'subSlot') < (each at: 'subSlotCount').
 			self assert: (each at: 'entity') isInteger.
 			self assert: ((each at: 'leaf') isKindOf: Boolean) ]
+]
+
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testFramesSubSlotsEqualThoseOfTheFlameLayout [
+
+	| coverage data layout |
+	coverage := self standardCoverage.
+	data := (self exporterOn: coverage) dataStructure.
+	layout := self flameLayoutOf: coverage.
+	(data at: 'frames') with: layout frames do: [ :each :frame |
+			self assert: (each at: 'subSlot') equals: frame subSlot.
+			self assert: (each at: 'subSlotCount') equals: frame subSlotCount ]
 ]
 
 { #category : 'tests - json and html' }
@@ -755,6 +784,15 @@ MMCLayerHtmlExporterTest >> testJsonNeverContainsAClosingTagOrACommentOpening [
 ]
 
 { #category : 'tests' }
+MMCLayerHtmlExporterTest >> testJsonStringCarriesTheSubSlotKeys [
+
+	| json |
+	json := self standardExporter jsonString.
+	self assert: (json includesSubstring: '"subSlot"').
+	self assert: (json includesSubstring: '"subSlotCount"')
+]
+
+{ #category : 'tests' }
 MMCLayerHtmlExporterTest >> testLineStartsAreConsistentWithTheLines [
 
 	| coverage data lines starts text |
@@ -880,6 +918,35 @@ MMCLayerHtmlExporterTest >> testSanitizedNameReplacesSpacesSlashesAndExoticChara
 ]
 
 { #category : 'tests' }
+MMCLayerHtmlExporterTest >> testScriptHidesTheNamesOfTheTooNarrowSubBoxes [
+
+	| html |
+	html := self standardExporter htmlString.
+	self assert: (html includesSubstring: '.nw').
+	self assert: (html includesSubstring:
+			 'classList.toggle("nw", wpx < L.labelFontHeight + 2)').
+	self assert: (html includesSubstring:
+			 'Math.floor(w * (f.subSlot + 1) / f.subSlotCount)')
+]
+
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testScriptPlacesTheFramesSideBySideWithTheirSubSlots [
+	"The viewer script and style sheet cut the column among the siblings: left = column offset + slot/count of the column width, width = column width / count."
+
+	| html |
+	html := self standardExporter htmlString.
+	self assert:
+		(html includesSubstring: 'width: var(--fw, var(--colw))').
+	self assert:
+		(html includesSubstring:
+			 '--fw:calc(var(--colw) / " + f.subSlotCount').
+	self assert: (html includesSubstring:
+			 'var(--colw) * " + f.subSlot + " / " + f.subSlotCount').
+	self assert:
+		(html includesSubstring: 'var(--colw) * " + (f.column - 1)')
+]
+
+{ #category : 'tests' }
 MMCLayerHtmlExporterTest >> testSummaryRowsAreUsedInTheSummary [
 
 	| exporter summary |
@@ -910,6 +977,39 @@ MMCLayerHtmlExporterTest >> testTextOfTheFileWithAScriptEndStaysInertInTheDocume
 	back := NeoJSONReader fromString: exporter jsonString.
 	self assert: (back at: 'lines') equals: #( '</script><!-- x' ).
 	self assert: (back at: 'lineStarts') equals: #( 1 )
+]
+
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testThreeSiblingsOnOneLineAreCutInThreeParts [
+
+	| coverage frames |
+	coverage := self
+		            coverageOnText: (String new: 30 withAll: $a)
+		            regions: {
+				            (self
+					             regionOf: (self entity: FamixJavaClass named: 'C')
+					             from: 1
+					             to: 30).
+				            (self
+					             regionOf: (self entity: FamixJavaMethod named: 'a')
+					             from: 2
+					             to: 9).
+				            (self
+					             regionOf: (self entity: FamixJavaMethod named: 'b')
+					             from: 11
+					             to: 19).
+				            (self
+					             regionOf: (self entity: FamixJavaMethod named: 'c')
+					             from: 21
+					             to: 29) }.
+	frames := (self exporterOn: coverage) dataStructure at: 'frames'.
+	self assert: frames size equals: 4.
+	self
+		assert: (frames collect: [ :each | each at: 'subSlot' ])
+		equals: #( 0 0 1 2 ).
+	self
+		assert: (frames collect: [ :each | each at: 'subSlotCount' ])
+		equals: #( 1 3 3 3 )
 ]
 
 { #category : 'tests' }

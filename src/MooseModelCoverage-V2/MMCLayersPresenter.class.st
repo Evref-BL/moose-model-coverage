@@ -8,7 +8,6 @@ Class {
 		'legendPresenter',
 		'legendMorph',
 		'openButton',
-		'sourcePresenter',
 		'gutterRuler',
 		'sourceText',
 		'tintPlan',
@@ -21,7 +20,8 @@ Class {
 		'summaryHeaders',
 		'summaryRows',
 		'wrapCheckBox',
-		'scrollbarRuler'
+		'scrollbarRuler',
+		'codePanel'
 	],
 	#category : 'MooseModelCoverage-V2',
 	#package : 'MooseModelCoverage-V2'
@@ -97,7 +97,7 @@ MMCLayersPresenter >> defaultLayout [
 				   yourself)
 		  height: lineHeight + (MMCFontMetrics scaled: 10);
 		  add: legendPresenter height: legendMorph height;
-		  add: sourcePresenter;
+		  add: codePanel;
 		  yourself
 ]
 
@@ -203,15 +203,14 @@ MMCLayersPresenter >> initializePresenters [
 	legendMorph := MMCLayerLegendMorph new.
 	legendPresenter := self instantiate: SpMorphPresenter.
 	legendPresenter morph: legendMorph.
-	sourcePresenter := self newText.
-	sourcePresenter beNotEditable.
-	"By default one source line is exactly one visual line: no word wrap, whatever the width (see wrapChanged:). The flame rectangles are aligned on the lines of the paragraph."
-	sourcePresenter beNotWrapWord.
+	"The source text is the reusable read-only code panel. By default one source line is exactly one visual line: no word wrap, whatever the width (see wrapChanged:). The flame rectangles are aligned on the lines of the paragraph."
+	codePanel := self instantiate: MMCCodePanelPresenter.
+	codePanel wrapLines: false.
 	gutterRuler := MMCFlameRuler new.
 	scrollbarRuler := MMCScrollbarRuler new.
 	tintMorphs := OrderedCollection new.
 	emphasisMorphs := OrderedCollection new.
-	sourcePresenter whenBuiltDo: [ self sourceWidgetBuilt ]
+	codePanel whenWidgetBuiltDo: [ self sourceWidgetBuilt ]
 ]
 
 { #category : 'initialization' }
@@ -395,34 +394,30 @@ MMCLayersPresenter >> showSummaryRows: aCollection [
 
 { #category : 'accessing' }
 MMCLayersPresenter >> sourcePresenter [
+	"The inner SpTextPresenter of the code panel showing the source text."
 
-	^ sourcePresenter
+	^ codePanel textPresenter
 ]
 
 { #category : 'tints' }
 MMCLayersPresenter >> sourceWidget [
 	"The Rubric widget of the source text, or nil while it is not built."
 
-	^ sourcePresenter hasAdapter
-		  ifTrue: [ sourcePresenter adapter widget ]
-		  ifFalse: [ nil ]
+	^ codePanel textWidget
 ]
 
 { #category : 'events' }
 MMCLayersPresenter >> sourceWidgetBuilt [
-	"The Rubric widget of the source text exists: put the flame diagram at its right (in the scrolling widget of the text: both scroll together), the vertical scroll bar at the right of the diagram (the own scroll bar of the text is never shown: the one of the ruler drives the same scroll pane) and follow the cursor of the text. The text and the tints are put a little later (next UI cycle): the style (font) of the widget is applied right after this event and lays out again a text already there, which would double the cost of the big files."
+	"The Rubric widget of the source text exists: put the flame diagram at its right, the scroll bar at the far right and follow the cursor (see MMCFlameRulerInstaller). The text and the tints are put a little later (next UI cycle): the style (font) of the widget is applied right after this event and lays out again a text already there, which would double the cost of the big files."
 
 	| widget |
 	widget := self sourceWidget.
 	widget ifNil: [ ^ self ].
-	widget vScrollbarShowNever.
-	widget withRuler: gutterRuler.
-	widget withRuler: scrollbarRuler.
-	widget textArea announcer unsubscribe: gutterRuler.
-	widget textArea announcer
-		when: RubSelectionChanged
-		send: #textSelectionChanged
-		to: gutterRuler.
+	MMCFlameRulerInstaller
+		installOn: widget
+		left: nil
+		right: gutterRuler
+		scrollbar: scrollbarRuler.
 	UIManager default defer: [ self fillSource ]
 ]
 
@@ -487,9 +482,9 @@ MMCLayersPresenter >> summaryTexts [
 MMCLayersPresenter >> syncText [
 	"Put the text in the widget when it exists and does not show it yet."
 
-	sourcePresenter hasAdapter ifFalse: [ ^ self ].
+	self sourceWidget ifNil: [ ^ self ].
 	textShown = sourceText ifTrue: [ ^ self ].
-	sourcePresenter text: (sourceText ifNil: [ '' ]).
+	codePanel text: (sourceText ifNil: [ '' ]).
 	textShown := sourceText
 ]
 
@@ -514,9 +509,7 @@ MMCLayersPresenter >> viewportHeight [
 MMCLayersPresenter >> wrapChanged: aBoolean [
 	"The Wrap lines check box changed: the text is wrapped at the width of the panel (true) or one source line is one visual line (false). The paragraph is composed again by the widget; the flame diagram and the tints follow its lines (the ruler reads the lines of the paragraph, see refreshAfterWrapChange)."
 
-	aBoolean
-		ifTrue: [ sourcePresenter beWrapWord ]
-		ifFalse: [ sourcePresenter beNotWrapWord ].
+	codePanel wrapLines: aBoolean.
 	self refreshAfterWrapChange
 ]
 
