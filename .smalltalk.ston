@@ -83,7 +83,19 @@ SmalltalkCISpec {
 			#MMCComparisonNavigatorTest,
 			#MMCComparisonTypeRowTest,
 			#MMCComparisonLayerRowsTest,
-			#MMCComparisonViewStateTest
+			#MMCComparisonViewStateTest,
+			#MMCFileComparisonTypeMismatchTest,
+			#MMCCoverageComparisonTypeMismatchTest,
+			#MMCComparisonFileNodeTest,
+			#MMCComparisonColumnSortingStrategyTest,
+			#MMCComparisonViewStateSidesTest,
+			#MMCComparisonViewStateZonesTest,
+			#MMCComparisonViewStateEntitiesTest,
+			#MMCComparisonZoneRowTest,
+			#MMCFlameLayoutMirroringTest,
+			#MMCFlameSubSlotTest,
+			#MMCTThemedTest,
+			#MMCFlameRulerHelpersTest
 		],
 		#failOnZeroTests : true,
 		#defaultTimeout : 60
