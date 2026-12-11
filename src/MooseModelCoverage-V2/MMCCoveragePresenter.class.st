@@ -725,6 +725,7 @@ MMCCoveragePresenter >> buildNotebook [
 
 	layersPresenter := self instantiate: MMCLayersPresenter.
 	layersPresenter onSelect: [ :entity | self layerClicked: entity ].
+	layersPresenter onBackgroundClicked: [ self clearEntitySelection ].
 	layersPresenter onOpenInBrowser: [ self openLayersInBrowser ].
 	layersPresenter openEnabled: self canExportLayers.
 	notebookPresenter := self newNotebook.
@@ -784,6 +785,17 @@ MMCCoveragePresenter >> chooseRootFolder [
 
 	self rootFolderChooser value ifNotNil: [ :folder |
 		self setRootFolder: folder ]
+]
+
+{ #category : 'layers' }
+MMCCoveragePresenter >> clearEntitySelection [
+	"Back to the no-selection state (the empty area of the flame was clicked): clear the tree selection without echo, show the details of nothing and re-apply the emphasis (nothing put forward, default alphas, flame and outline cleared). Nothing happens when nothing is selected."
+
+	self selectedEntityInTree ifNil: [ ^ self ].
+	self synchronizingDo: [
+			self selectEntityInTree: nil.
+			detailsPresenter text: (self detailsTextFor: nil) ].
+	self refreshEmphasis
 ]
 
 { #category : 'accessing' }

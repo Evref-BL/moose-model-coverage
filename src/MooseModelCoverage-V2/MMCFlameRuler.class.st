@@ -28,7 +28,9 @@ Class {
 		'grabOffset',
 		'columnIndex',
 		'labelCacheFont',
-		'mirrored'
+		'mirrored',
+		'backgroundAction',
+		'pressPoint'
 	],
 	#category : 'MooseModelCoverage-V2',
 	#package : 'MooseModelCoverage-V2'
@@ -173,6 +175,13 @@ MMCFlameRuler >> boundsOf: aFrame firstLine: aFirstLine lastLine: aLastLine [
 		          count: aFrame lastLineCount.
 	^ (left @ top corner: left + self columnWidth @ (bottom max: top + 1))
 		  translateBy: self scrollShift
+]
+
+{ #category : 'events' }
+MMCFlameRuler >> clickTolerance [
+	"Pixels the mouse may move between press and release for a click."
+
+	^ 4
 ]
 
 { #category : 'colors' }
@@ -814,27 +823,21 @@ MMCFlameRuler >> mirrored: aBoolean [
 
 { #category : 'events' }
 MMCFlameRuler >> mouseDown: anEvent [
-	"On the handle: start the drag (the mouse is captured) or, at a double click, give back the default share. On a rectangle: select its entity."
+	"On the handle: start the drag (the mouse is captured) or, at a double click, give back the default share. On a rectangle: select its entity. Elsewhere in the panel: a possible background click, confirmed by #mouseUp: when the mouse did not move (see #onBackgroundClicked:)."
 
-	| frame now |
+	| frame |
+	pressPoint := nil.
 	(self isOverResizeHandle: anEvent position) ifTrue: [
-			now := Time millisecondClockValue.
-			anEvent hand newMouseFocus: self.
-			(lastHandleClick notNil and: [
-				 now - lastHandleClick between: 0 and: 500 ])
-				ifTrue: [
-						lastHandleClick := nil.
-						dragging := false.
-						self resetFraction ]
-				ifFalse: [
-						lastHandleClick := now.
-						grabOffset := anEvent position x - self resizeHandleBounds left.
-						dragging := true ].
-			self showResizeCursorOn: anEvent hand.
+			self startHandleDragAt: anEvent.
 			^ self ].
-	(layout isNil or: [ selectionAction isNil ]) ifTrue: [ ^ self ].
+	layout ifNil: [
+			pressPoint := anEvent position.
+			^ self ].
 	frame := self frameAtPoint: anEvent position.
-	(frame notNil and: [ frame entity notNil ]) ifTrue: [
+	frame ifNil: [
+			pressPoint := anEvent position.
+			^ self ].
+	(frame entity notNil and: [ selectionAction notNil ]) ifTrue: [
 		selectionAction value: frame entity ]
 ]
 
@@ -853,8 +856,11 @@ MMCFlameRuler >> mouseLeave: anEvent [
 
 { #category : 'events' }
 MMCFlameRuler >> mouseMove: anEvent [
-	"While the handle is dragged (even outside of it: the mouse is captured) resize; else the cursor follows the handle."
+	"While the handle is dragged (even outside of it: the mouse is captured) resize; else the cursor follows the handle. A move beyond the click tolerance after a press on the empty area makes it a drag, not a click."
 
+	(pressPoint notNil and: [
+		 (pressPoint distanceTo: anEvent position) > self clickTolerance ])
+		ifTrue: [ pressPoint := nil ].
 	dragging == true ifTrue: [
 			self dragHandleTo: anEvent position.
 			^ self ].
@@ -877,14 +883,21 @@ MMCFlameRuler >> mousePositionForBalloon [
 
 { #category : 'events' }
 MMCFlameRuler >> mouseUp: anEvent [
-	"End of the drag: the mouse is released."
+	"End of the drag: the mouse is released. A press on the empty area released at (almost) the same place is a background click."
 
+	| press |
+	press := pressPoint.
+	pressPoint := nil.
 	dragging := false.
 	grabOffset := nil.
 	anEvent hand mouseFocus == self ifTrue: [
 		anEvent hand releaseMouseFocus: self ].
 	(self isOverResizeHandle: anEvent position) ifFalse: [
-		self restoreCursorOn: anEvent hand ]
+		self restoreCursorOn: anEvent hand ].
+	(press notNil and: [
+			 (press distanceTo: anEvent position) <= self clickTolerance and: [
+				 (self isOverResizeHandle: anEvent position) not ] ]) ifTrue: [
+		backgroundAction ifNotNil: [ :action | action value ] ]
 ]
 
 { #category : 'events' }
@@ -918,6 +931,13 @@ MMCFlameRuler >> newLabelFormFor: aString fill: aColor [
 		font: font
 		color: aColor contrastingBlackAndWhiteColor.
 	^ form rotateBy: #left centerAt: 0 @ 0
+]
+
+{ #category : 'events' }
+MMCFlameRuler >> onBackgroundClicked: aBlock [
+	"aBlock (no argument) is evaluated when the empty area of the panel is clicked: not a rectangle, not the handle, not at the end of a drag. Nothing by default."
+
+	backgroundAction := aBlock
 ]
 
 { #category : 'accessing' }
@@ -1022,6 +1042,25 @@ MMCFlameRuler >> side [
 	^ self isMirrored
 		  ifTrue: [ #left ]
 		  ifFalse: [ #right ]
+]
+
+{ #category : 'events' }
+MMCFlameRuler >> startHandleDragAt: anEvent [
+
+	| now |
+	now := Time millisecondClockValue.
+	anEvent hand newMouseFocus: self.
+	(lastHandleClick notNil and: [
+		 now - lastHandleClick between: 0 and: 500 ])
+		ifTrue: [
+				lastHandleClick := nil.
+				dragging := false.
+				self resetFraction ]
+		ifFalse: [
+				lastHandleClick := now.
+				grabOffset := anEvent position x - self resizeHandleBounds left.
+				dragging := true ].
+	self showResizeCursorOn: anEvent hand
 ]
 
 { #category : 'cursor' }

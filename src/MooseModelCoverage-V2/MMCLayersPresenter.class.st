@@ -258,6 +258,13 @@ MMCLayersPresenter >> legendMorph [
 ]
 
 { #category : 'accessing' }
+MMCLayersPresenter >> onBackgroundClicked: aBlock [
+	"aBlock is evaluated when the empty area of the flame is clicked."
+
+	gutterRuler onBackgroundClicked: aBlock
+]
+
+{ #category : 'accessing' }
 MMCLayersPresenter >> onOpenInBrowser: aBlock [
 	"Set the zero-argument block evaluated by the Open in browser button."
 

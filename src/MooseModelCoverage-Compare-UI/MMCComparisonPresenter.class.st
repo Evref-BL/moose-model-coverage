@@ -251,6 +251,17 @@ MMCComparisonPresenter >> clearDecorators [
 	legendDecorators := OrderedCollection new
 ]
 
+{ #category : 'navigation' }
+MMCComparisonPresenter >> clearEntitySelection [
+	"The empty area of a flame was clicked: back to the no-selection state on both sides (navigations without callback, flames, text outline). The text, its caret and the current file are kept."
+
+	(navigationAPresenter selectedEntity isNil and: [
+		 navigationBPresenter selectedEntity isNil ]) ifTrue: [ ^ self ].
+	navigationAPresenter selectEntity: nil.
+	navigationBPresenter selectEntity: nil.
+	self entitySelected: nil side: #A
+]
+
 { #category : 'infos' }
 MMCComparisonPresenter >> closeInfos [
 	"Close the infos window opened by this presenter, if any (no other window)."
@@ -686,7 +697,7 @@ MMCComparisonPresenter >> initializeWindow: aWindowPresenter [
 
 { #category : 'flames' }
 MMCComparisonPresenter >> installRulers [
-	"Put on the widget of the text the flame of A (left, mirrored), the flame of B (right) and the scroll bar at the far right, and make the flames follow the cursor (see MMCFlameRulerInstaller). The rulers exist whatever the file; they draw nothing without geometry (see #refreshFlames)."
+	"Put on the widget of the text the flame of A (left, mirrored), the flame of B (right) and the scroll bar at the far right, and make the flames follow the cursor (see MMCFlameRulerInstaller). The rulers exist whatever the file; they draw nothing without geometry (see #refreshFlames). A click on the empty area of a flame clears the selection of both sides."
 
 	| widget |
 	widget := self textWidget.
@@ -694,9 +705,11 @@ MMCComparisonPresenter >> installRulers [
 	flameRulerA := MMCComparisonFlameRulerA new.
 	flameRulerA onSelect: [ :entity |
 		self flameSelected: entity side: #A ].
+	flameRulerA onBackgroundClicked: [ self clearEntitySelection ].
 	flameRulerB := MMCFlameRuler new.
 	flameRulerB onSelect: [ :entity |
 		self flameSelected: entity side: #B ].
+	flameRulerB onBackgroundClicked: [ self clearEntitySelection ].
 	scrollbarRuler := MMCScrollbarRuler new.
 	MMCFlameRulerInstaller
 		installOn: widget
