@@ -138,7 +138,8 @@ MMCCodePanelPresenter >> applyHighlights [
 
 { #category : 'outline' }
 MMCCodePanelPresenter >> applyOutline [
-	"Put the outline on the text widget: the previous segments are removed first (idempotent), then one segment per interval, with an exclusive end. Without widget, outline or color nothing is drawn: the outline is drawn when the widget is built."
+	"Put the outline on the text widget: the previous segments are removed first (idempotent), then one segment per interval, with an exclusive end. Without widget, outline or color nothing is drawn: the outline is drawn when the widget is built.
+	Rubric adds a segment BEHIND the previous ones (#addSegment: uses #addMorphBack:): the outline morphs, added after the highlights, would lie under them, hidden by the opaque fills of a comparison. Each one is therefore moved to the front of the submorphs of its text area (the first submorph is drawn last), explicitly: Morph>>#comeToFront would act on the scrolled morph, the top renderer. The morph is locked and transparent inside, so it hides nothing."
 
 	| widget |
 	self removeOutlineMorphs.
@@ -153,6 +154,7 @@ MMCCodePanelPresenter >> applyOutline [
 				         to: each last + 1
 				         color: outlineColor.
 			widget addSegment: morph.
+			morph owner ifNotNil: [ :area | area addMorphFront: morph ].
 			outlineMorphs add: morph ]
 ]
 

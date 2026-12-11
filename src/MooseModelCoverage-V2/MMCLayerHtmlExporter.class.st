@@ -55,11 +55,11 @@ button:focus-visible { outline: 2px solid #3b82f6; }
 #content { display: flex; width: max-content; min-width: 100%; }
 #gutter { position: sticky; left: 0; z-index: 3; flex: none; margin: 0; padding: 0 8px; text-align: right; color: var(--muted); background: var(--bg); border-right: 1px solid var(--line); font: var(--fs)/var(--lh) var(--mono); user-select: none; }
 #code { position: relative; flex: 1 0 auto; padding: 0 12px; }
-#lines { font: var(--fs)/var(--lh) var(--mono); white-space: pre; tab-size: 4; }
+#lines { position: relative; z-index: 1; font: var(--fs)/var(--lh) var(--mono); white-space: pre; tab-size: 4; }
 .l { height: var(--lh); }
-#marks { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
-.m { position: absolute; left: 0; right: 0; border: 2px solid var(--accent); }
-.m::before { content: ""; position: absolute; inset: 0; background: var(--accent); opacity: 0.15; }
+#marks { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
+.m { position: absolute; left: 0; right: 0; border: 1px solid var(--accent); }
+.m::before { content: ""; position: absolute; inset: 0; background: var(--accent); opacity: 0.1; }
 #flame { position: sticky; right: 0; z-index: 3; flex: none; width: calc(var(--colw) * var(--cols)); background: var(--bg); border-left: 1px solid var(--line); user-select: none; cursor: pointer; }
 .f { position: absolute; width: var(--colw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35); }
 .f.leaf { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35), inset 0 0 0 2px rgba(255, 255, 255, 0.7); }
@@ -320,6 +320,10 @@ function frameBox(f) {
 	var b = boxEdges(f.lastLine, f.lastLineSlot, f.lastLineCount);
 	return "top:" + a[0] + "px;height:" + Math.max(b[1] - a[0], 1) + "px";
 }
+// The band of the lines of a frame in the code: whole lines, not the (sub-line) box of the flame.
+function lineBand(f) {
+	return "top:" + ((f.firstLine - 1) * L.lineHeight) + "px;height:" + ((f.lastLine - f.firstLine + 1) * L.lineHeight) + "px";
+}
 function renderFlame() {
 	var html = [];
 	frames.forEach(function (f, k) {
@@ -359,7 +363,7 @@ function update() {
 		}
 		frameEls[k].style.opacity = alpha === 1 ? "" : String(alpha);
 		frameEls[k].classList.toggle("acc", accent);
-		if (emphasized !== null && accent) { marks.push("<div class=\"m\" style=\"" + frameBox(f) + "\"></div>"); }
+		if (emphasized !== null && accent) { marks.push("<div class=\"m\" style=\"" + lineBand(f) + "\"></div>"); }
 	});
 	marksEl.innerHTML = marks.join("");
 	statusEl.textContent = statusText();

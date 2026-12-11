@@ -9,6 +9,43 @@ Class {
 }
 
 { #category : 'helpers' }
+MMCComparisonPresenterOutlineTest >> assertOutlineIsInFrontAndDrawnOf: aPresenter [
+	"Morphic draws the submorphs back to front (Morph>>#drawSubmorphsOn: does reverseDo:): the FIRST submorph is drawn LAST, on top. Every outline morph has a smaller index than every highlight segment (RubUnderlinedSegmentMorph, opaque fills in a comparison), and the first row of its border (the polygon edge is at its top + 1, 2 px wide: rows top and top + 1), drawn on the text area, is the outline color (tolerance 0.05: 32 bits quantisation) even over an opaque fill."
+
+	| area outlines highlights form expected |
+	area := aPresenter codePanel textWidget textArea.
+	outlines := aPresenter codePanel outlineMorphs.
+	highlights := area submorphs select: [ :each |
+		              each isKindOf: RubUnderlinedSegmentMorph ].
+	self assert: outlines isNotEmpty.
+	self
+		assert: highlights isNotEmpty
+		description: 'no highlight: vacuous'.
+	outlines do: [ :outline |
+			highlights do: [ :highlight |
+					self
+						assert: (area submorphs indexOf: outline)
+							< (area submorphs indexOf: highlight)
+						description: 'the outline is behind a highlight' ] ].
+	expected := MMCColorPalette outlineColorForTheme: aPresenter theme.
+	form := Form extent: area extent depth: 32.
+	(FormCanvas on: form)
+		translateBy: area topLeft negated
+		during: [ :canvas | area fullDrawOn: canvas ].
+	outlines do: [ :outline |
+			0 to: 1 do: [ :row |
+					| point actual |
+					point := outline left + (outline width // 2) - area left
+					         @ (outline top + row - area top).
+					actual := form colorAt: point.
+					self
+						assert: (actual diff: expected) < 0.05
+						description:
+						'border pixel at ' , point printString , ' is '
+						, actual printString ] ]
+]
+
+{ #category : 'helpers' }
 MMCComparisonPresenterOutlineTest >> attributeOfB: aPresenter [
 
 	^ (self rootsOfSide: #B in: aPresenter) detect: [ :each |
@@ -186,6 +223,39 @@ MMCComparisonPresenterOutlineTest >> testRealWindowHoverOverTheOutlineDoesNotRai
 						on: Error
 						do: [ :error | self fail: 'hover raised ' , error printString ].
 					World doOneCycleNow ] ]
+]
+
+{ #category : 'tests' }
+MMCComparisonPresenterOutlineTest >> testRealWindowOutlineIsInFrontOfTheOpaqueFillsOfBothSides [
+	"Real window (own reference): after the selection of an entity of side B then of a method of side A, the outline morphs are the front-most segments and a border pixel is the outline color over the opaque fills; same after refreshHighlights and after a theme change."
+
+	| presenter |
+	presenter := self typedPresenter.
+	self withOpenWindowOf: presenter do: [ :window |
+			presenter fileSelectionChangedTo:
+				(self rowNamed: 'f2.txt' in: presenter).
+			presenter entitySelected: (self attributeOfB: presenter) side: #B.
+			World doOneCycleNow.
+			self assertOutlineIsInFrontAndDrawnOf: presenter.
+			presenter codePanel refreshHighlights.
+			World doOneCycleNow.
+			self assertOutlineIsInFrontAndDrawnOf: presenter.
+			presenter applyTheme: #dark.
+			World doOneCycleNow.
+			self assertOutlineIsInFrontAndDrawnOf: presenter.
+			presenter applyTheme: #light.
+			World doOneCycleNow.
+			self assertOutlineIsInFrontAndDrawnOf: presenter.
+			presenter
+				entitySelected: (self methodOf: #A in: presenter)
+				side: #A.
+			World doOneCycleNow.
+			self assertOutlineIsInFrontAndDrawnOf: presenter.
+			presenter
+				entitySelected: (self methodOf: #B in: presenter)
+				side: #B.
+			World doOneCycleNow.
+			self assertOutlineIsInFrontAndDrawnOf: presenter ]
 ]
 
 { #category : 'tests' }

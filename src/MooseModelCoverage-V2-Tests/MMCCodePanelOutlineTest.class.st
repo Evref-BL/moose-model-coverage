@@ -13,6 +13,32 @@ Class {
 }
 
 { #category : 'helpers' }
+MMCCodePanelOutlineTest >> assertOutlineMorphsAreInFront [
+	"Morphic draws the submorphs BACK TO FRONT, i.e. in reverse order (Morph>>#drawSubmorphsOn: does submorphs reverseDo:): the FIRST submorph is drawn LAST, on top. Rubric's #addSegment: uses #addMorphBack:, so the outline morphs must have a smaller index in the submorphs of the text area than every highlight segment (RubUnderlinedSegmentMorph)."
+
+	| area highlights |
+	area := panel textWidget textArea.
+	highlights := area submorphs select: [ :each |
+		              each isKindOf: RubUnderlinedSegmentMorph ].
+	self
+		assert: highlights isNotEmpty
+		description: 'no highlight segment: vacuous test'.
+	self assert: panel outlineMorphs isNotEmpty.
+	panel outlineMorphs do: [ :outline |
+			| outlineIndex |
+			outlineIndex := area submorphs indexOf: outline.
+			self
+				assert: outlineIndex > 0
+				description: 'outline not in the text area'.
+			highlights do: [ :highlight |
+					self
+						assert: outlineIndex < (area submorphs indexOf: highlight)
+						description: 'outline index ' , outlineIndex printString
+							, ' is not in front of highlight index '
+							, (area submorphs indexOf: highlight) printString ] ]
+]
+
+{ #category : 'helpers' }
 MMCCodePanelOutlineTest >> clickAt: aPoint [
 	"Dispatch a real press and release of the left button at aPoint (screen coordinates) through the active hand."
 
@@ -135,6 +161,52 @@ MMCCodePanelOutlineTest >> tearDown [
 				on: Error
 				do: [ :e | e return ] ].
 	super tearDown
+]
+
+{ #category : 'tests' }
+MMCCodePanelOutlineTest >> testBorderPixelsAreTheOutlineColorOverOpaqueFills [
+	"Opaque fills (alpha 1) under a multi-line outline of the characters 20 to 70 (line 2 from its 3rd letter to the first letter of line 5; the polygon is stepped). The 2 px border is drawn over the fills: top edge (2 rows), left edge of the last line (2 columns), right edge of the middle lines, bottom edge. The left edge of the first line lies on a fractional x (about 11.5), antialiased: only its red component is checked."
+
+	| widget form morph x firstLineY redSum |
+	widget := self openBuiltMorphWith: 20.
+	panel addHighlightFrom: 1 endIndex: 120 color: Color blue.
+	panel addHighlightFrom: 40 endIndex: 100 color: Color green.
+	panel applyHighlights.
+	panel outlineIntervals: #( #( 20 70 ) ) color: Color red.
+	World doOneCycleNow.
+	form := self formOfTheTextAreaOf: widget.
+	morph := panel outlineMorphs first.
+	x := morph left + 40 - widget textArea left.
+	"top edge, first and second row"
+	0 to: 1 do: [ :row |
+			self
+				assert:
+				(form colorAt: x @ (morph top + row - widget textArea top))
+				equals: Color red ].
+	"left edge of the last line, first and second column"
+	0 to: 1 do: [ :column |
+			self
+				assert: (form colorAt: morph left + column - widget textArea left
+						 @ (morph bottom - 8 - widget textArea top))
+				equals: Color red ].
+	"right edge of the middle lines, second column of the border"
+	self
+		assert: (form colorAt: morph right - 2 - widget textArea left
+				 @ (morph center y - widget textArea top))
+		equals: Color red.
+	"bottom edge"
+	self
+		assert: (form colorAt: morph left + 4 - widget textArea left
+				 @ (morph bottom - 1 - widget textArea top))
+		equals: Color red.
+	"left edge of the first line: antialiased, the border carries red over the blue fill"
+	firstLineY := (widget textArea paragraph characterBlockForIndex: 20)
+		              top + 9.
+	redSum := ((8 to: 13) collect: [ :column |
+		           (form colorAt: column @ firstLineY) red ]) sum.
+	self
+		assert: redSum > 0.8
+		description: 'red sum ' , redSum printString
 ]
 
 { #category : 'tests' }
@@ -272,6 +344,18 @@ MMCCodePanelOutlineTest >> testOutlineIsClampedToTheCurrentText [
 ]
 
 { #category : 'tests' }
+MMCCodePanelOutlineTest >> testOutlineIsInFrontOfTheHighlightsWhenSetAfterThem [
+	"The outline set after the highlights is added behind them by Rubric: applyOutline moves it to the front."
+
+	self openBuiltMorphWith: 20.
+	panel addHighlightFrom: 1 endIndex: 120 color: Color blue.
+	panel addHighlightFrom: 40 endIndex: 100 color: Color green.
+	panel applyHighlights.
+	panel outlineIntervals: #( #( 20 70 ) ) color: Color red.
+	self assertOutlineMorphsAreInFront
+]
+
+{ #category : 'tests' }
 MMCCodePanelOutlineTest >> testOutlineIsTransparentToMouseEvents [
 	"The locked outline is skipped when looking for the morph to handle an event: a click over the outlined text puts the caret on the clicked character, the cursor handlers fire."
 
@@ -392,6 +476,45 @@ MMCCodePanelOutlineTest >> testOutlineSetBeforeTheWidgetExistsIsDrawnAfterTheBui
 	self assert: panel outlineMorphs size equals: 1.
 	self assert: self segmentCount equals: 1.
 	self assert: panel outlineMorphs first borderColor equals: Color red
+]
+
+{ #category : 'tests' }
+MMCCodePanelOutlineTest >> testOutlineStaysInFrontAfterZoom [
+	"The zoom removes the highlights, changes the font, puts the highlights again then the outline: the outline is in front at 100, 150 and 100 %."
+
+	self openBuiltMorphWith: 20.
+	panel addHighlightFrom: 1 endIndex: 120 color: Color blue.
+	panel applyHighlights.
+	panel outlineIntervals: #( #( 20 70 ) ) color: Color red.
+	{ 100. 150. 100 } do: [ :percent |
+			panel zoomPercent: percent.
+			World doOneCycleNow.
+			self assertOutlineMorphsAreInFront ]
+]
+
+{ #category : 'tests' }
+MMCCodePanelOutlineTest >> testOutlineStaysInFrontWhenTheHighlightsAreAppliedAgain [
+	"applyHighlights, refreshHighlights and showText:highlightSpecs: put the highlights after an outline already set, then draw the outline again: it is still in front."
+
+	| spec |
+	self openBuiltMorphWith: 20.
+	panel addHighlightFrom: 1 endIndex: 120 color: Color blue.
+	panel applyHighlights.
+	panel outlineIntervals: #( #( 20 70 ) #( 150 160 ) ) color: Color red.
+	self assertOutlineMorphsAreInFront.
+	panel applyHighlights.
+	self assertOutlineMorphsAreInFront.
+	panel refreshHighlights.
+	self assertOutlineMorphsAreInFront.
+	spec := Dictionary new
+		        at: #firstIndex put: 20;
+		        at: #endIndex put: 100;
+		        at: #color put: Color orange;
+		        yourself.
+	panel showText: (self numberedText: 20) highlightSpecs: { spec }.
+	World doOneCycleNow.
+	self assert: panel outlineMorphs size equals: 2.
+	self assertOutlineMorphsAreInFront
 ]
 
 { #category : 'tests' }
