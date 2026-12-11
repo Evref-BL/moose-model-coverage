@@ -1650,6 +1650,34 @@ MMCCoveragePresenterLayersTextTest >> testHoveringAFrameOfTheFlameRulerShowsItsB
 				equals: windows ]
 ]
 
+{ #category : 'tests' }
+MMCCoveragePresenterLayersTextTest >> testHoveringTheEmphasisOutlineOfTheLayersDoesNotRaise [
+	"Regression: the emphasis segment of the Layers (Layers fill, alpha 0.15) must hold its border instance variables and be locked, so that a real mouse move over it never raises (nil + 1 in RubSegmentMorph>>containsPoint:)."
+
+	| presenter |
+	presenter := self newPresenter.
+	presenter showFile: (self fileNamed: 'B.java' of: presenter).
+	self withOpenWindowOf: presenter do: [ :window |
+			| segment |
+			self openLayersOf: presenter.
+			presenter selectEntityInTree: (entities at: 'spread3').
+			self waitUpTo: 500 until: [ false ].
+			segment := (presenter layersPresenter instVarNamed:
+				            'emphasisMorphs') first.
+			self assert: segment isLocked.
+			self assert: (segment instVarNamed: 'borderWidth') equals: 2.
+			{
+				segment center.
+				(segment left @ segment center y).
+				(segment left @ segment top + 1).
+				(segment right @ segment bottom - 1) } do: [ :point |
+					[
+					self moveMouseTo: (segment localPointToGlobal: point) buttons: 0 ]
+						on: Error
+						do: [ :error | self fail: 'hover raised ' , error printString ].
+					World doOneCycleNow ] ]
+]
+
 { #category : 'tests - zoom and line numbers' }
 MMCCoveragePresenterLayersTextTest >> testLayersCodePanelShowsLineNumbersAndStartsAt100 [
 

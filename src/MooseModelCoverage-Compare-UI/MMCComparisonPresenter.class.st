@@ -141,9 +141,13 @@ MMCComparisonPresenter >> buildCompactZones [
 
 { #category : 'updating' }
 MMCComparisonPresenter >> buildDecorators [
-	"One opaque highlight per colored segment of the plan, in the code panel (the end index of the specs is already exclusive)."
+	"One opaque highlight per colored segment of the plan, in the code panel (the end index of the specs is already exclusive). An outline already shown (the selected entity, kept by a theme change) takes the outline color of the current theme."
 
-	codePanel highlightSpecs: (state colorPlanFor: theme) decoratorSpecs
+	codePanel highlightSpecs: (state colorPlanFor: theme) decoratorSpecs.
+	codePanel outlineIntervals isEmpty ifFalse: [
+			codePanel
+				outlineIntervals: codePanel outlineIntervals
+				color: (MMCColorPalette outlineColorForTheme: theme) ]
 ]
 
 { #category : 'initialization' }
@@ -392,7 +396,7 @@ MMCComparisonPresenter >> enableAccordingToVerdict [
 
 { #category : 'navigation' }
 MMCComparisonPresenter >> entitySelected: anEntity side: aSide [
-	"The user selected anEntity in the navigation of aSide: emphasize it in the flame of that side and select its first interval in the shared text (scrolled to). Nothing feeds back: the text and the trees do not notify."
+	"The user selected anEntity in the navigation of aSide: emphasize it in the flame of that side, outline its regions of the current file in the shared text (see #outlineEntity:side:) and select its first interval (scrolled to). Nothing feeds back: the text and the trees do not notify."
 
 	| interval |
 	isRefreshing ifTrue: [ ^ self ].
@@ -400,6 +404,7 @@ MMCComparisonPresenter >> entitySelected: anEntity side: aSide [
 		ruler emphasizedEntity: (aSide == #A ifTrue: [ anEntity ]) ].
 	flameRulerB ifNotNil: [ :ruler |
 		ruler emphasizedEntity: (aSide == #B ifTrue: [ anEntity ]) ].
+	self outlineEntity: anEntity side: aSide.
 	interval := state entityRegionsInfoFor: anEntity side: aSide.
 	(interval notNil and: [ aSide == #A or: [ state textsAreConsistent ] ])
 		ifTrue: [ self showInterval: interval ]
@@ -773,11 +778,28 @@ MMCComparisonPresenter >> navigationOnSide: aSide [
 		  yourself
 ]
 
+{ #category : 'navigation' }
+MMCComparisonPresenter >> outlineEntity: anEntity side: aSide [
+	"Outline in the code panel all the regions of anEntity in the current file for aSide (the text is shared: a selection on side B outlines the regions of B). Cleared when there is no entity, no region, or the text shown is not the one of that side (side B with texts that differ). The color is the outline color of the theme."
+
+	| intervals |
+	intervals := (anEntity notNil and: [
+		              aSide == #A or: [ state textsAreConsistent ] ])
+		             ifTrue: [
+		             state entityIntervalsFor: anEntity side: aSide ]
+		             ifFalse: [ #(  ) ].
+	intervals isEmpty ifTrue: [ ^ codePanel clearOutline ].
+	codePanel
+		outlineIntervals: intervals
+		color: (MMCColorPalette outlineColorForTheme: theme)
+]
+
 { #category : 'refreshing' }
 MMCComparisonPresenter >> refreshFile [
-	"Show the selected file: clear the decorations BEFORE changing the text (quadratic otherwise), then the text, the highlights, the legend, the zones, the navigations of the two models and the flames; the infos window, when open, follows."
+	"Show the selected file: clear the decorations BEFORE changing the text (quadratic otherwise) and the outline of the previous selection (the navigations are rebuilt with no selection), then the text, the highlights, the legend, the zones, the navigations of the two models and the flames; the infos window, when open, follows."
 
 	self clearDecorators.
+	codePanel clearOutline.
 	codePanel text: self fileText.
 	codePanel selectionInterval: (1 to: 0).
 	self buildDecorators.

@@ -5,12 +5,67 @@ Class {
 	#package : 'MooseModelCoverage-Compare-UI-Tests'
 }
 
+{ #category : 'fixtures' }
+MMCComparisonViewStateEntitiesTest >> computedMultiRegionComparison [
+
+	| comparison |
+	comparison := self comparison.
+	comparison computeAll.
+	^ comparison
+]
+
+{ #category : 'fixtures' }
+MMCComparisonViewStateEntitiesTest >> entityNamed: aName in: aState side: aSide [
+
+	^ ((aState coverageOfSide: aSide) regions collect: [ :each |
+		   each entity ]) detect: [ :each | each name = aName ]
+]
+
 { #category : 'tests' }
 MMCComparisonViewStateEntitiesTest >> entityOf: aClass in: aState side: aSide [
 	"The only entity of aClass among the regions of aSide."
 
 	^ ((aState coverageOfSide: aSide) regions collect: [ :each |
 		   each entity ]) detect: [ :each | each class = aClass ]
+]
+
+{ #category : 'fixtures' }
+MMCComparisonViewStateEntitiesTest >> multiRegionState [
+	"m.java (abcdefghij): in A the class M has TWO regions, anchored in the reverse order (7 to: 9 then 1 to: 3, through a multiple file anchor) around the method m (4 to: 5); in B the class M has the single region 2 to: 4."
+
+	| classA leaves multiple |
+	self writeText: 'abcdefghij' to: 'm.java'.
+	classA := FamixJavaClass new
+		          name: 'M';
+		          yourself.
+	modelA add: classA.
+	leaves := #( #( 7 9 ) #( 1 3 ) ) collect: [ :each |
+			          | leaf |
+			          leaf := FamixJavaIndexedFileAnchor new.
+			          leaf fileName: 'm.java'.
+			          leaf startPos: each first.
+			          leaf endPos: each last.
+			          modelA add: leaf.
+			          leaf ].
+	multiple := FamixTest1MultipleFileAnchor new.
+	multiple fileAnchors: leaves asOrderedCollection.
+	modelA add: multiple.
+	classA sourceAnchor: multiple.
+	self
+		typedEntityOf: FamixJavaMethod
+		on: 'm.java'
+		from: 4
+		to: 5
+		in: modelA.
+	self
+		typedEntityOf: FamixJavaClass
+		on: 'm.java'
+		from: 2
+		to: 4
+		in: modelB.
+	^ self
+		  stateOn: self computedMultiRegionComparison
+		  selecting: 'm.java'
 ]
 
 { #category : 'tests' }
@@ -139,6 +194,117 @@ MMCComparisonViewStateEntitiesTest >> testEntityAtPicksInnermostNestedRegion [
 	self
 		assert: (state entityAt: 2 side: #A) class
 		equals: FamixJavaClass
+]
+
+{ #category : 'tests - entity intervals' }
+MMCComparisonViewStateEntitiesTest >> testEntityIntervalsAreEmptyForAnEntityWithoutRegionInTheFile [
+	"An entity that is not anchored in the selected file (here an entity of no model at all)."
+
+	| state |
+	state := self multiRegionState.
+	self
+		assert: (state entityIntervalsFor: FamixJavaClass new side: #A)
+		equals: #(  ).
+	self
+		assert: (state entityIntervalsFor: FamixJavaClass new side: #B)
+		equals: #(  )
+]
+
+{ #category : 'tests - entity intervals' }
+MMCComparisonViewStateEntitiesTest >> testEntityIntervalsAreEmptyWithoutSelectedFile [
+
+	| state entity |
+	state := self multiRegionState.
+	entity := self entityNamed: 'M' in: state side: #A.
+	state select: nil.
+	self
+		assert: (state entityIntervalsFor: entity side: #A)
+		equals: #(  ).
+	self
+		assert: (state entityIntervalsFor: entity side: #B)
+		equals: #(  )
+]
+
+{ #category : 'tests - entity intervals' }
+MMCComparisonViewStateEntitiesTest >> testEntityIntervalsAreThoseOfTheAskedSide [
+	"The class of side B has its own region 2-4 there and none on side A; the class M of side A has none on side B."
+
+	| state classA classB |
+	state := self multiRegionState.
+	classA := self entityNamed: 'M' in: state side: #A.
+	classB := self entityOf: FamixJavaClass in: state side: #B.
+	self
+		assert: (state entityIntervalsFor: classB side: #B)
+		equals: { (2 to: 4) }.
+	self
+		assert: (state entityIntervalsFor: classB side: #A)
+		equals: #(  ).
+	self
+		assert: (state entityIntervalsFor: classA side: #B)
+		equals: #(  ).
+	self
+		assert: (state entityIntervalsFor: classA side: #A) size
+		equals: 2
+]
+
+{ #category : 'tests - entity intervals' }
+MMCComparisonViewStateEntitiesTest >> testEntityIntervalsFollowTheSelectedFile [
+	"Another selected file (the tree fixture): the entity of the multi region file has no region there."
+
+	| multi entity other |
+	multi := self multiRegionState.
+	entity := self entityNamed: 'M' in: multi side: #A.
+	other := self stateSelecting: 'a/F1.java'.
+	self
+		assert: (other entityIntervalsFor: entity side: #A)
+		equals: #(  )
+]
+
+{ #category : 'tests - entity intervals' }
+MMCComparisonViewStateEntitiesTest >> testEntityIntervalsListAllTheRegionsOfTheEntitySorted [
+	"M of side A is anchored on 7-9 then 1-3: both regions are answered, sorted by start, in an Array."
+
+	| state intervals |
+	state := self multiRegionState.
+	intervals := state
+		             entityIntervalsFor:
+		             (self entityNamed: 'M' in: state side: #A)
+		             side: #A.
+	self assert: intervals class equals: Array.
+	self assert: intervals equals: {
+			(1 to: 3).
+			(7 to: 9) }
+]
+
+{ #category : 'tests - entity intervals' }
+MMCComparisonViewStateEntitiesTest >> testEntityIntervalsOfAnEntityWithASingleRegion [
+
+	| state method |
+	state := self multiRegionState.
+	method := self entityOf: FamixJavaMethod in: state side: #A.
+	self
+		assert: (state entityIntervalsFor: method side: #A)
+		equals: { (4 to: 5) }
+]
+
+{ #category : 'tests - entity intervals' }
+MMCComparisonViewStateEntitiesTest >> testEntityIntervalsOfNilAreEmpty [
+
+	| state |
+	state := self multiRegionState.
+	self assert: (state entityIntervalsFor: nil side: #A) equals: #(  ).
+	self assert: (state entityIntervalsFor: nil side: #B) equals: #(  )
+]
+
+{ #category : 'tests - entity intervals' }
+MMCComparisonViewStateEntitiesTest >> testEntityIntervalsWithAnInvalidSideRaisesAnError [
+
+	| state entity |
+	state := self multiRegionState.
+	entity := self entityNamed: 'M' in: state side: #A.
+	self
+		should: [ state entityIntervalsFor: entity side: #C ]
+		raise: Error
 ]
 
 { #category : 'tests' }

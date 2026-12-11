@@ -632,7 +632,7 @@ MMCCoveragePresenter >> buildColorsButton [
 
 { #category : 'updating' }
 MMCCoveragePresenter >> buildDecorators [
-	"One opaque highlight per segment of the plan, in the code panel. The plan interval is inclusive (1-based) but the end of a Rubric text segment is exclusive: the decorator interval is first to: last + 1 (a one-character segment would otherwise be empty). While an entity is selected in the tree, the segments not belonging to it get the translucent alpha dimmedAlpha (dimmed colors are memoized per color, by equality, for this build)."
+	"One highlight per segment of the plan, in the code panel. The plan interval is inclusive (1-based) but the end of a Rubric text segment is exclusive: the decorator interval is first to: last + 1 (a one-character segment would otherwise be empty). While an entity is selected in the tree, ALL the highlights (its own too: the fill is no longer the selection cue) get the translucent alpha dimmedAlpha (dimmed colors are memoized per color, by equality, for this build) and the selected entity is shown by an outline (see #outlineIntervalsOf:) drawn by the code panel; without selected entity the outline is cleared."
 
 	| dimmed |
 	emphasizedEntity := self emphasizedEntityToApply.
@@ -641,16 +641,18 @@ MMCCoveragePresenter >> buildDecorators [
 	plan segments do: [ :segment |
 			| color |
 			color := palette colorForSegment: segment.
-			(emphasizedEntity notNil and: [
-				 segment isUncovered or: [
-					 segment region entity ~~ emphasizedEntity ] ]) ifTrue: [
+			emphasizedEntity notNil ifTrue: [
 					color := dimmed
 						         at: color
 						         ifAbsentPut: [ color alpha: self dimmedAlpha ] ].
 			codePanel
 				addHighlightFrom: segment interval first
 				endIndex: segment interval last + 1
-				color: color ]
+				color: color ].
+	emphasizedEntity ifNil: [ codePanel clearOutline ] ifNotNil: [
+			codePanel
+				outlineIntervals: (self outlineIntervalsOf: emphasizedEntity)
+				color: palette outlineColor ]
 ]
 
 { #category : 'updating' }
@@ -1846,6 +1848,19 @@ MMCCoveragePresenter >> openSourceFileOfTreeEntity [
 	file := self sourceFileOf: self selectedEntityInTree.
 	file ifNil: [ ^ self ].
 	self openFileAction value: file
+]
+
+{ #category : 'updating' }
+MMCCoveragePresenter >> outlineIntervalsOf: anEntity [
+	"The inclusive character intervals {first. last} of the covered segments of anEntity in the plan of the current file (all its regions), sorted and with the adjacent ones merged; empty without entity or plan."
+
+	plan ifNil: [ ^ #(  ) ].
+	^ MMCCodePanelPresenter
+		  normalizeOutlineIntervals: ((plan segments select: [ :segment |
+				    segment isUncovered not and: [
+					    segment region entity == anEntity ] ]) collect: [ :segment |
+				   segment interval ])
+		  textSize: nil
 ]
 
 { #category : 'accessing' }

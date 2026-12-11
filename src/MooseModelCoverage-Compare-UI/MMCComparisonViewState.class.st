@@ -70,6 +70,22 @@ MMCComparisonViewState >> entityAt: aPosition side: aSide [
 ]
 
 { #category : 'entities' }
+MMCComparisonViewState >> entityIntervalsFor: anEntity side: aSide [
+	"The intervals (inclusive characters, 1-based) of ALL the regions of anEntity in the coverage of aSide for the selected file, an Array sorted by start (then by end); empty when the entity has no region there, when there is none or when no file is comparable. Pure (see MMCCodePanelPresenter class>>normalizeOutlineIntervals:textSize: to merge them)."
+
+	| coverage |
+	anEntity ifNil: [ ^ #(  ) ].
+	coverage := self coverageOfSide: aSide.
+	coverage ifNil: [ ^ #(  ) ].
+	^ (((coverage regions select: [ :region | region entity == anEntity ])
+		    collect: [ :region | region interval ]) asSortedCollection: [
+		   :a
+		   :b |
+		   a first < b first or: [
+			   a first = b first and: [ a last <= b last ] ] ]) asArray
+]
+
+{ #category : 'entities' }
 MMCComparisonViewState >> entityRegionsInfoFor: anEntity side: aSide [
 	"Interval of the first region (smallest start, then largest end) of anEntity in aSide coverage, nil when none."
 

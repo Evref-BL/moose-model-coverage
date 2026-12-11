@@ -53,13 +53,11 @@ MMCLayersPresenter >> applyEmphasis [
 	(widget isNil or: [ emphasis isNil ]) ifTrue: [ ^ self ].
 	emphasis second do: [ :interval |
 			| morph |
-			morph := RubPlainSegmentMorph
-				         from: interval first
-				         to: interval last + 1.
-			morph
-				color: (emphasis third alpha: 0.15);
-				borderColor: emphasis third;
-				borderWidth: 2.
+			morph := MMCCodePanelPresenter
+				         outlineSegmentFrom: interval first
+				         to: interval last + 1
+				         color: emphasis third
+				         fillColor: (emphasis third alpha: 0.15).
 			widget addSegment: morph.
 			emphasisMorphs add: morph ]
 ]

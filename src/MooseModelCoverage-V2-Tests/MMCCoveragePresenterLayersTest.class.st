@@ -38,6 +38,24 @@ MMCCoveragePresenterLayersTest >> alphasOf: aPresenter [
 		   each highlightColor alpha ]) asArray
 ]
 
+{ #category : 'tests' }
+MMCCoveragePresenterLayersTest >> assertMethodBOutlinedAndEverythingDimmedIn: aPresenter [
+	"B.java: methodB is (10 to: 40); it is put forward by the outline while every highlight (its own too) is dimmed, none at full alpha."
+
+	| alphas |
+	alphas := self alphasOf: aPresenter.
+	self assert: alphas notEmpty.
+	self assert: (alphas noneSatisfy: [ :each | each = 1.0 ]).
+	self assert: (alphas allSatisfy: [ :each |
+			 (each - aPresenter dimmedAlpha) abs < 0.01 ]).
+	self
+		assert: aPresenter codePanel outlineIntervals
+		equals: #( #( 10 40 ) ).
+	self
+		assert: aPresenter codePanel outlineColor
+		equals: aPresenter palette outlineColor
+]
+
 { #category : 'helpers' }
 MMCCoveragePresenterLayersTest >> clickAt: aGlobalPoint [
 	"Dispatch through the hand a synthetic press and release of the left button at aGlobalPoint, then let Morphic run."
@@ -480,10 +498,11 @@ MMCCoveragePresenterLayersTest >> testLayerClickedMovesTheEmphasisFromOneEntityT
 		identicalTo: (entities at: 'ClassB')
 ]
 
-{ #category : 'tests - behaviour' }
+{ #category : 'tests' }
 MMCCoveragePresenterLayersTest >> testLayerClickedSelectsTheEntityInTheTreeAndPutsItForward [
+	"Put forward = outlined in the text (10 to: 40), every highlight dimmed."
 
-	| presenter alphas |
+	| presenter |
 	presenter := self newPresenter.
 	presenter showFile: (self fileNamed: 'B.java' of: presenter).
 	presenter selectLayersTab.
@@ -497,9 +516,7 @@ MMCCoveragePresenterLayersTest >> testLayerClickedSelectsTheEntityInTheTreeAndPu
 	self
 		assert: presenter layersPresenter flameRuler emphasizedEntity
 		identicalTo: (entities at: 'methodB').
-	alphas := self alphasOf: presenter.
-	self assert: (alphas includes: 1.0).
-	self assert: (alphas anySatisfy: [ :each | each < 1.0 ])
+	self assertMethodBOutlinedAndEverythingDimmedIn: presenter
 ]
 
 { #category : 'tests - behaviour' }
@@ -587,11 +604,11 @@ MMCCoveragePresenterLayersTest >> testOverridingAColorWithTheLayersShownRebuilds
 		equals: (presenter palette colorForType: 'Method' depth: 0)
 ]
 
-{ #category : 'tests - real window' }
+{ #category : 'tests' }
 MMCCoveragePresenterLayersTest >> testRealWindowClickOnARectangleSelectsItsEntityAndPutsItForward [
-	"A click on a frame of the flame ruler selects its entity."
+	"A click on a frame of the flame ruler selects its entity; it is outlined in the text and every highlight is dimmed."
 
-	| presenter ruler frame alphas |
+	| presenter ruler frame |
 	presenter := self newPresenter.
 	presenter showFile: (self fileNamed: 'B.java' of: presenter).
 	self withOpenWindowOf: presenter do: [ :window |
@@ -610,9 +627,7 @@ MMCCoveragePresenterLayersTest >> testRealWindowClickOnARectangleSelectsItsEntit
 			self
 				assert: ruler emphasizedEntity
 				identicalTo: (entities at: 'methodB').
-			alphas := self alphasOf: presenter.
-			self assert: (alphas includes: 1.0).
-			self assert: (alphas anySatisfy: [ :each | each < 1.0 ]) ]
+			self assertMethodBOutlinedAndEverythingDimmedIn: presenter ]
 ]
 
 { #category : 'tests - real window' }
@@ -718,7 +733,7 @@ MMCCoveragePresenterLayersTest >> testRealWindowOpensOnFlatAndLayersWaitsForItsT
 			self assert: presenter layersPresenter flameRuler geometry notNil ]
 ]
 
-{ #category : 'tests - real window' }
+{ #category : 'tests' }
 MMCCoveragePresenterLayersTest >> testRealWindowSelectionOnLayersIsKeptWhenBackOnFlat [
 
 	| presenter alphasOnLayers |
@@ -731,10 +746,12 @@ MMCCoveragePresenterLayersTest >> testRealWindowSelectionOnLayersIsKeptWhenBackO
 			presenter selectFlatTab.
 			self waitUpTo: 300 until: [ false ].
 			self assert: (self alphasOf: presenter) equals: alphasOnLayers.
-			self assert: (alphasOnLayers anySatisfy: [ :each | each < 1.0 ]).
+			self assertMethodBOutlinedAndEverythingDimmedIn: presenter.
+			"The Rubric text area holds one decoration per highlight PLUS one per outline morph (the outline is a RubPlainSegmentMorph added to the same segments): one outline interval here, so decorators + 1."
 			self
 				assert: (self rubricSegmentCountOf: presenter)
-				equals: presenter decorators size ]
+				equals:
+				presenter decorators size + presenter codePanel outlineMorphs size ]
 ]
 
 { #category : 'tests - real window' }

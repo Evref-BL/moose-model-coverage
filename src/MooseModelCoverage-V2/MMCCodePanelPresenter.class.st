@@ -23,7 +23,10 @@ Class {
 		'showsLineNumbers',
 		'zoom',
 		'baseFont',
-		'zoomChangedBlocks'
+		'zoomChangedBlocks',
+		'outlineSpec',
+		'outlineColor',
+		'outlineMorphs'
 	],
 	#category : 'MooseModelCoverage-V2',
 	#package : 'MooseModelCoverage-V2'
@@ -49,6 +52,70 @@ MMCCodePanelPresenter class >> decoratorFrom: aFirstIndex endIndex: anEndIndex c
 		  yourself
 ]
 
+{ #category : 'outline' }
+MMCCodePanelPresenter class >> normalizeOutlineIntervals: aCollection textSize: aSizeOrNil [
+	"Answer the outline intervals to draw, as an Array of {first. last} (1-based, inclusive): the elements that are not an interval of integers (first and last answer integers, nil ignored) or are empty (last < first) are dropped, first is raised to 1, last is lowered to aSizeOrNil (no upper clamp when nil) and a clamped interval that became empty is dropped; the result is sorted by start and the overlapping or adjacent intervals are merged into one. Pure: needs no UI."
+
+	| clean merged |
+	aCollection ifNil: [ ^ #(  ) ].
+	clean := OrderedCollection new.
+	aCollection do: [ :each |
+			| first last |
+			each ifNotNil: [
+					first := [ each first ]
+						         on: Error
+						         do: [ :error | nil ].
+					last := [ each last ]
+						        on: Error
+						        do: [ :error | nil ].
+					(first isInteger and: [ last isInteger ]) ifTrue: [
+							first := first max: 1.
+							aSizeOrNil ifNotNil: [ last := last min: aSizeOrNil ].
+							first <= last ifTrue: [
+									clean add: {
+											first.
+											last } ] ] ] ].
+	clean := clean asSortedCollection: [ :a :b |
+		         a first < b first or: [
+			         a first = b first and: [ a last <= b last ] ] ].
+	merged := OrderedCollection new.
+	clean do: [ :each |
+			(merged notEmpty and: [ each first <= (merged last last + 1) ])
+				ifTrue: [
+				merged last at: 2 put: (merged last last max: each last) ]
+				ifFalse: [ merged add: each copy ] ].
+	^ merged asArray
+]
+
+{ #category : 'outline' }
+MMCCodePanelPresenter class >> outlineSegmentFrom: aFirstIndex to: anEndIndex color: aColor [
+	"Answer a Rubric segment morph drawing a 2 px border of aColor around aFirstIndex to: anEndIndex (EXCLUSIVE end), transparent inside: the text and the highlights stay visible. Not yet on a widget (see Rubric addSegment:)."
+
+	^ self
+		  outlineSegmentFrom: aFirstIndex
+		  to: anEndIndex
+		  color: aColor
+		  fillColor: Color transparent
+]
+
+{ #category : 'outline' }
+MMCCodePanelPresenter class >> outlineSegmentFrom: aFirstIndex to: anEndIndex color: aColor fillColor: aFillColor [
+	"Answer a decorative Rubric segment morph with a 2 px border of aColor and the fill aFillColor around aFirstIndex to: anEndIndex (EXCLUSIVE end). Not yet on a widget (see Rubric addSegment:).
+	RubSegmentMorph keeps its own borderWidth and borderColor instance variables, read by #containsPoint: and #lineSegmentsDo:, which Morph>>borderWidth: and #borderColor: never write (they only touch the border style): with a transparent fill, a mouse move over the segment raised nil + 1. They are set here too. The morph is locked so that it is transparent to mouse events (hover and click reach the text area)."
+
+	| morph |
+	morph := RubPlainSegmentMorph from: aFirstIndex to: anEndIndex.
+	morph
+		color: aFillColor;
+		borderColor: aColor;
+		borderWidth: 2.
+	morph
+		instVarNamed: 'borderWidth' put: 2;
+		instVarNamed: 'borderColor' put: aColor.
+	morph lock.
+	^ morph
+]
+
 { #category : 'highlights' }
 MMCCodePanelPresenter >> addHighlightFrom: aFirstIndex endIndex: anEndIndex color: aColor [
 	"Add an opaque highlight of aColor on aFirstIndex to: anEndIndex (EXCLUSIVE end, see #highlightSpecs:). It is put on the widget by #applyHighlights."
@@ -61,11 +128,32 @@ MMCCodePanelPresenter >> addHighlightFrom: aFirstIndex endIndex: anEndIndex colo
 
 { #category : 'highlights' }
 MMCCodePanelPresenter >> applyHighlights [
-	"Put the highlights on the text widget. Without a widget nothing is done: they are put when the widget is built (a deferred action would pile up on each refresh)."
+	"Put the highlights on the text widget, then the outline again (removing the decorations of the widget removes every Rubric segment, the outline ones too). Without a widget nothing is done: they are put when the widget is built (a deferred action would pile up on each refresh)."
 
 	textPresenter hasAdapter ifFalse: [ ^ self ].
 	decorators do: [ :each |
-		textPresenter addTextSegmentDecoration: each ]
+		textPresenter addTextSegmentDecoration: each ].
+	self applyOutline
+]
+
+{ #category : 'outline' }
+MMCCodePanelPresenter >> applyOutline [
+	"Put the outline on the text widget: the previous segments are removed first (idempotent), then one segment per interval, with an exclusive end. Without widget, outline or color nothing is drawn: the outline is drawn when the widget is built."
+
+	| widget |
+	self removeOutlineMorphs.
+	widget := self textWidget.
+	(widget isNil or: [ outlineSpec isNil or: [ outlineColor isNil ] ])
+		ifTrue: [ ^ self ].
+	outlineMorphs := OrderedCollection new.
+	self outlineIntervals do: [ :each |
+			| morph |
+			morph := self class
+				         outlineSegmentFrom: each first
+				         to: each last + 1
+				         color: outlineColor.
+			widget addSegment: morph.
+			outlineMorphs add: morph ]
 ]
 
 { #category : 'zoom' }
@@ -100,6 +188,15 @@ MMCCodePanelPresenter >> clearHighlights [
 
 	self removeHighlightsFromWidget.
 	self forgetHighlights
+]
+
+{ #category : 'outline' }
+MMCCodePanelPresenter >> clearOutline [
+	"Remove the outline from the text and forget it."
+
+	outlineSpec := nil.
+	outlineColor := nil.
+	self removeOutlineMorphs
 ]
 
 { #category : 'events' }
@@ -208,9 +305,10 @@ MMCCodePanelPresenter >> highlightSpecs: aCollection [
 
 { #category : 'events' }
 MMCCodePanelPresenter >> initializePresenters [
-	"A read-only text, empty, without highlight, without line numbers, at 100 %. Its widget, when built, calls the owner hooks then puts the highlights."
+	"A read-only text, empty, without highlight, without outline, without line numbers, at 100 %. Its widget, when built, calls the owner hooks then puts the highlights (and the outline)."
 
 	decorators := OrderedCollection new.
+	outlineMorphs := OrderedCollection new.
 	widgetBuiltBlocks := OrderedCollection new.
 	cursorMovedBlocks := OrderedCollection new.
 	zoomChangedBlocks := OrderedCollection new.
@@ -255,6 +353,44 @@ MMCCodePanelPresenter >> mouseTextPosition [
 		  textPresenter adapter widget textArea currentHand position
 ]
 
+{ #category : 'outline' }
+MMCCodePanelPresenter >> outlineColor [
+	"The color of the outline, nil when there is none."
+
+	^ outlineColor
+]
+
+{ #category : 'outline' }
+MMCCodePanelPresenter >> outlineIntervals [
+	"The intervals currently outlined, {first. last} sorted, merged and clamped to the current text (empty when none)."
+
+	outlineSpec ifNil: [ ^ #(  ) ].
+	^ self class
+		  normalizeOutlineIntervals: outlineSpec
+		  textSize: self textSize
+]
+
+{ #category : 'outline' }
+MMCCodePanelPresenter >> outlineIntervals: aCollection color: aColor [
+	"Outline (a 2 px border, transparent inside) each interval of aCollection, {first. last} or first to: last (1-based, inclusive characters), in aColor. It replaces the previous outline. The intervals are normalised (see #normalizeOutlineIntervals:textSize: on the class side: sorted, adjacent ones merged, empty or invalid ones ignored, clamped to the text when drawn). The outline is drawn at once when the widget exists, else when it is built, and drawn again after each text replacement (the segments of Rubric vanish with the old text): see #text:, #applyHighlights. A nil or empty collection, or a nil color, clears the outline."
+
+	| spec |
+	spec := self class
+		        normalizeOutlineIntervals: aCollection
+		        textSize: nil.
+	(spec isEmpty or: [ aColor isNil ]) ifTrue: [ ^ self clearOutline ].
+	outlineSpec := spec.
+	outlineColor := aColor.
+	self applyOutline
+]
+
+{ #category : 'outline' }
+MMCCodePanelPresenter >> outlineMorphs [
+	"The segment morphs of the outline now on the widget (a copy; empty without widget or outline)."
+
+	^ (outlineMorphs ifNil: [ #(  ) ]) asArray
+]
+
 { #category : 'highlights' }
 MMCCodePanelPresenter >> refreshHighlights [
 	"Put the current highlights again on the widget (the decorations of the widget are removed first). Idempotent."
@@ -265,9 +401,19 @@ MMCCodePanelPresenter >> refreshHighlights [
 
 { #category : 'highlights' }
 MMCCodePanelPresenter >> removeHighlightsFromWidget [
+	"Remove every Rubric segment of the widget: the highlights and the outline morphs (the outline is drawn again by #applyHighlights)."
 
+	self removeOutlineMorphs.
 	textPresenter hasAdapter ifTrue: [
 		textPresenter removeAllTextSegmentDecorations ]
+]
+
+{ #category : 'outline' }
+MMCCodePanelPresenter >> removeOutlineMorphs [
+	"Take the outline segments off the widget (the segments are kept in the specification: see #applyOutline)."
+
+	(outlineMorphs ifNil: [ ^ self ]) do: [ :each | each delete ].
+	outlineMorphs := OrderedCollection new
 ]
 
 { #category : 'zoom' }
@@ -369,10 +515,11 @@ MMCCodePanelPresenter >> subscribe: aBlock toCursorOf: aWidget [
 
 { #category : 'text' }
 MMCCodePanelPresenter >> text: aString [
-	"Show aString. The decorations of the widget are removed BEFORE the text changes (quadratic and very slow otherwise); the highlights are kept: the owner replaces them (#highlightSpecs:, #clearHighlights) and calls #applyHighlights. The selection is not touched: see #selectionInterval: (1 to: 0) to put the caret at the start."
+	"Show aString. The decorations of the widget are removed BEFORE the text changes (quadratic and very slow otherwise); the highlights are kept: the owner replaces them (#highlightSpecs:, #clearHighlights) and calls #applyHighlights. The selection is not touched: see #selectionInterval: (1 to: 0) to put the caret at the start. The outline (see #outlineIntervals:color:) vanishes with the old text: it is drawn again on the new one."
 
 	self removeHighlightsFromWidget.
-	textPresenter text: aString
+	textPresenter text: aString.
+	self applyOutline
 ]
 
 { #category : 'context menu' }
@@ -420,6 +567,13 @@ MMCCodePanelPresenter >> textPresenter [
 	"The inner read-only SpTextPresenter."
 
 	^ textPresenter
+]
+
+{ #category : 'text' }
+MMCCodePanelPresenter >> textSize [
+	"The size of the text shown (0 when none)."
+
+	^ textPresenter text ifNil: [ 0 ] ifNotNil: [ :each | each size ]
 ]
 
 { #category : 'accessing' }
