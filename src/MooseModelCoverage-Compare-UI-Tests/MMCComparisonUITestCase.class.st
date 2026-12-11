@@ -17,6 +17,33 @@ MMCComparisonUITestCase >> addGoneFile [
 ]
 
 { #category : 'fixtures' }
+MMCComparisonUITestCase >> addLongFile [
+	"long.java: 61 lines (see #longText). A: Class 1-1037 (every line) holding Method 35-120 (lines 3 to 8); B: Class 1-1037 holding Method 171-340 (lines 11 to 20)."
+
+	self
+		addTypedFile: 'long.java'
+		text: self longText
+		regionsA: {
+				{
+					FamixJavaClass.
+					1.
+					1037 }.
+				{
+					FamixJavaMethod.
+					35.
+					120 } }
+		regionsB: {
+				{
+					FamixJavaClass.
+					1.
+					1037 }.
+				{
+					FamixJavaMethod.
+					171.
+					340 } }
+]
+
+{ #category : 'fixtures' }
 MMCComparisonUITestCase >> addNestedFile [
 	"n.java (abcdefghij): A Class 1-10 containing Method 3-8 containing Attribute 4-5, plus Interface 9-10 and Enum 9-10 (equal sizes, Enum created last); B Class 1-10 only."
 
@@ -102,6 +129,18 @@ MMCComparisonUITestCase >> addTreeFiles [
 ]
 
 { #category : 'fixtures' }
+MMCComparisonUITestCase >> computedLongComparison [
+	"The comparison of addTreeFiles and addLongFile (a 61 line file, long.java, in a tree of other files), every file computed."
+
+	| comparison |
+	self addTreeFiles.
+	self addLongFile.
+	comparison := self comparison.
+	comparison computeAll.
+	^ comparison
+]
+
+{ #category : 'fixtures' }
 MMCComparisonUITestCase >> computedNestedComparison [
 	"The comparison of addNestedFile (and gone.txt), every file computed."
 
@@ -153,6 +192,19 @@ MMCComparisonUITestCase >> incomparableComparison [
 	^ MMCCoverageComparison
 		  between: modelA
 		  and: (self newModelOn: (folder / 'other') ensureCreateDirectory)
+]
+
+{ #category : 'fixtures' }
+MMCComparisonUITestCase >> longText [
+	"61 lines of 17 characters (the line break included): line n starts at the character 17 * (n - 1) + 1."
+
+	^ String streamContents: [ :stream |
+			  1 to: 61 do: [ :index |
+					  stream
+						  nextPutAll: 'line ';
+						  nextPutAll: (index printPaddedWith: $0 to: 2);
+						  nextPutAll: ' abcdefgh';
+						  nextPut: Character lf ] ]
 ]
 
 { #category : 'fixtures' }

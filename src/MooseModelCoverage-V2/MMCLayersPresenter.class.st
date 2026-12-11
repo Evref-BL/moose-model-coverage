@@ -21,7 +21,8 @@ Class {
 		'summaryRows',
 		'wrapCheckBox',
 		'scrollbarRuler',
-		'codePanel'
+		'codePanel',
+		'zoomControls'
 	],
 	#category : 'MooseModelCoverage-V2',
 	#package : 'MooseModelCoverage-V2'
@@ -80,6 +81,13 @@ MMCLayersPresenter >> applyTints [
 	tintMorphs add: overlay
 ]
 
+{ #category : 'accessing' }
+MMCLayersPresenter >> codePanel [
+	"The reusable code panel showing the source text (line numbers, zoom)."
+
+	^ codePanel
+]
+
 { #category : 'initialization' }
 MMCLayersPresenter >> defaultLayout [
 
@@ -91,11 +99,13 @@ MMCLayersPresenter >> defaultLayout [
 			  lineHeight + (MMCFontMetrics scaled: 8) * (summaryRows size + 1);
 		  add: (SpBoxLayout newLeftToRight
 				   add: wrapCheckBox;
+				   add: zoomControls width: zoomControls preferredWidth;
 				   add: openButton
 				   width:
 					   (MMCFontMetrics buttonWidthFor: 'Open in browser' minimum: 110);
 				   yourself)
-		  height: lineHeight + (MMCFontMetrics scaled: 10);
+		  height: (lineHeight + (MMCFontMetrics scaled: 10) max:
+				   zoomControls preferredHeight);
 		  add: legendPresenter height: legendMorph height;
 		  add: codePanel;
 		  yourself
@@ -203,9 +213,13 @@ MMCLayersPresenter >> initializePresenters [
 	legendMorph := MMCLayerLegendMorph new.
 	legendPresenter := self instantiate: SpMorphPresenter.
 	legendPresenter morph: legendMorph.
-	"The source text is the reusable read-only code panel. By default one source line is exactly one visual line: no word wrap, whatever the width (see wrapChanged:). The flame rectangles are aligned on the lines of the paragraph."
+	"The source text is the reusable read-only code panel. By default one source line is exactly one visual line: no word wrap, whatever the width (see wrapChanged:). The flame rectangles are aligned on the lines of the paragraph. Line numbers and zoom come from the panel."
 	codePanel := self instantiate: MMCCodePanelPresenter.
 	codePanel wrapLines: false.
+	codePanel showLineNumbers: true.
+	codePanel whenZoomChangedDo: [ self zoomChanged ].
+	zoomControls := self instantiate: MMCZoomControlsPresenter.
+	zoomControls zoom: codePanel zoom.
 	gutterRuler := MMCFlameRuler new.
 	scrollbarRuler := MMCScrollbarRuler new.
 	tintMorphs := OrderedCollection new.
@@ -287,15 +301,9 @@ MMCLayersPresenter >> paddedSummaryTitle: aString column: aColumn [
 
 { #category : 'wrapping' }
 MMCLayersPresenter >> refreshAfterWrapChange [
-	"Lay out the widget again and redraw the ruler: the lines of the paragraph (and so the place of the rectangles) changed."
+	"Lay out the widget again and redraw the rulers: the lines of the paragraph (and so the place of the rectangles) changed."
 
-	| widget |
-	widget := self sourceWidget.
-	widget ifNil: [ ^ self ].
-	widget manageLayout.
-	gutterRuler changed.
-	scrollbarRuler syncScrollbar.
-	widget changed
+	MMCFlameRulerInstaller refreshLayoutOf: self sourceWidget
 ]
 
 { #category : 'tints' }
@@ -531,4 +539,19 @@ MMCLayersPresenter >> wrapLines: aBoolean [
 	"Check or uncheck Wrap lines (the text follows)."
 
 	wrapCheckBox state: aBoolean
+]
+
+{ #category : 'zoom' }
+MMCLayersPresenter >> zoomChanged [
+	"The zoom of the code panel was applied (the panel laid the text out again): put the emphasis segments again (one morph per interval) and sync the scroll bar."
+
+	self applyEmphasis.
+	scrollbarRuler syncScrollbar
+]
+
+{ #category : 'accessing' }
+MMCLayersPresenter >> zoomControls [
+	"The zoom controls of the code panel."
+
+	^ zoomControls
 ]

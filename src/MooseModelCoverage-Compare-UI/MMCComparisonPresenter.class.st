@@ -29,7 +29,8 @@ Class {
 		'scrollbarRuler',
 		'codePanel',
 		'fileTreePresenter',
-		'filterBar'
+		'filterBar',
+		'zoomControls'
 	],
 	#category : 'MooseModelCoverage-Compare-UI',
 	#package : 'MooseModelCoverage-Compare-UI'
@@ -223,10 +224,13 @@ MMCComparisonPresenter >> buildNavigations [
 
 { #category : 'building' }
 MMCComparisonPresenter >> buildTextWidgets [
-	"The read-only text of the selected file, in the reusable code panel (one source line is one visual line: the flame rectangles are aligned on the lines), and the legend line."
+	"The read-only text of the selected file, in the reusable code panel (one source line is one visual line: the flame rectangles are aligned on the lines; line numbers and zoom come from the panel, the flames follow its relayout), the zoom controls and the legend line."
 
 	codePanel := self instantiate: MMCCodePanelPresenter.
 	codePanel wrapLines: false.
+	codePanel showLineNumbers: true.
+	zoomControls := self instantiate: MMCZoomControlsPresenter.
+	zoomControls zoom: codePanel zoom.
 	codePanel whenWidgetBuiltDo: [ self textWidgetBuilt ].
 	legendPresenter := self newText.
 	legendPresenter beNotEditable.
@@ -263,9 +267,14 @@ MMCComparisonPresenter >> codePanel [
 
 { #category : 'layout' }
 MMCComparisonPresenter >> codePanelLayout [
-	"The code panel with the text of the file (the flames and the scroll bar are rulers of its widget) and the legend line."
+	"The one-line zoom row, the code panel with the text of the file (the flames and the scroll bar are rulers of its widget) and the legend line."
 
 	^ SpBoxLayout newTopToBottom
+		  add: (SpBoxLayout newLeftToRight
+				   add: zoomControls width: zoomControls preferredWidth;
+				   add: SpBoxLayout new;
+				   yourself)
+		  height: zoomControls preferredHeight;
 		  add: codePanel;
 		  add: legendPresenter height: MMCFontMetrics lineHeight * 2;
 		  yourself
@@ -1078,4 +1087,11 @@ MMCComparisonPresenter >> zoneSelectionChangedTo: aZoneRowOrNil [
 	(isRefreshing or: [ aZoneRowOrNil isNil ]) ifTrue: [ ^ self ].
 	(state selectZoneAt: aZoneRowOrNil index) ifNotNil: [ :interval |
 		self showInterval: interval ]
+]
+
+{ #category : 'accessing' }
+MMCComparisonPresenter >> zoomControls [
+	"The zoom controls of the code panel (one zoom for the text and both flames)."
+
+	^ zoomControls
 ]

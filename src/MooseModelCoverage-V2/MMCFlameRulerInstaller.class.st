@@ -33,3 +33,16 @@ MMCFlameRulerInstaller class >> installOn: aTextWidget left: aLeftRuler right: a
 				send: #textSelectionChanged
 				to: each ]
 ]
+
+{ #category : 'installing' }
+MMCFlameRulerInstaller class >> refreshLayoutOf: aTextWidget [
+	"Lay aTextWidget out again after its text geometry changed (font, wrapping): redraw every ruler, put the scroll bar of the scrollbar ruler (if any) as the pane's, then redraw the widget. Nothing for a nil widget."
+
+	aTextWidget ifNil: [ ^ self ].
+	aTextWidget manageLayout.
+	aTextWidget rulers do: [ :each | each changed ].
+	(aTextWidget rulers
+		 detect: [ :each | each isKindOf: MMCScrollbarRuler ]
+		 ifNone: [ nil ]) ifNotNil: [ :each | each syncScrollbar ].
+	aTextWidget changed
+]

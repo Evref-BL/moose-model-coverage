@@ -95,7 +95,8 @@ SmalltalkCISpec {
 			#MMCFlameLayoutMirroringTest,
 			#MMCFlameSubSlotTest,
 			#MMCTThemedTest,
-			#MMCFlameRulerHelpersTest
+			#MMCFlameRulerHelpersTest,
+			#MMCZoomModelTest
 		],
 		#failOnZeroTests : true,
 		#defaultTimeout : 60

@@ -19,7 +19,11 @@ Class {
 		'entityAtPositionBlock',
 		'inspectBlock',
 		'extraMenuItemsBlock',
-		'cursorMovedBlocks'
+		'cursorMovedBlocks',
+		'showsLineNumbers',
+		'zoom',
+		'baseFont',
+		'zoomChangedBlocks'
 	],
 	#category : 'MooseModelCoverage-V2',
 	#package : 'MooseModelCoverage-V2'
@@ -62,6 +66,32 @@ MMCCodePanelPresenter >> applyHighlights [
 	textPresenter hasAdapter ifFalse: [ ^ self ].
 	decorators do: [ :each |
 		textPresenter addTextSegmentDecoration: each ]
+]
+
+{ #category : 'zoom' }
+MMCCodePanelPresenter >> applyZoom [
+	"Put the zoom on the text widget (nothing while there is none): the top visible line is remembered, the highlights removed (they are slow on a changing text), the font of the text area replaced by the scaled base font, the widget laid out again, the same top line scrolled back, the highlights put again, then the subscribers told."
+
+	| widget topLine |
+	widget := self textWidget.
+	widget ifNil: [ ^ self ].
+	self baseFont.
+	topLine := self topVisibleLineIn: widget.
+	self removeHighlightsFromWidget.
+	widget textArea font: self fontForZoom.
+	MMCFlameRulerInstaller refreshLayoutOf: widget.
+	self scrollTopLine: topLine of: widget.
+	self applyHighlights.
+	MMCFlameRulerInstaller refreshLayoutOf: widget.
+	zoomChangedBlocks copy do: [ :each | each cull: self ]
+]
+
+{ #category : 'zoom' }
+MMCCodePanelPresenter >> baseFont [
+	"The font of the text area before any zoom, captured once per widget so repeated zooms never compound."
+
+	^ baseFont ifNil: [
+		  baseFont := self textWidget textArea textStyle defaultFont ]
 ]
 
 { #category : 'highlights' }
@@ -145,6 +175,18 @@ MMCCodePanelPresenter >> entityAtPositionBlock: aBlock [
 	entityAtPositionBlock := aBlock
 ]
 
+{ #category : 'zoom' }
+MMCCodePanelPresenter >> fontForZoom [
+	"The base font at the current zoom: same family, size scaled (the base font itself at 100 %)."
+
+	| base |
+	base := self baseFont.
+	zoom isDefault ifTrue: [ ^ base ].
+	^ LogicalFont
+		  familyName: base familyName
+		  pointSize: (zoom scaledSize: base pointSize)
+]
+
 { #category : 'highlights' }
 MMCCodePanelPresenter >> forgetHighlights [
 	"Forget the highlights without touching the widget (see #clearHighlights), before building new ones with #addHighlightFrom:endIndex:color:."
@@ -166,11 +208,15 @@ MMCCodePanelPresenter >> highlightSpecs: aCollection [
 
 { #category : 'events' }
 MMCCodePanelPresenter >> initializePresenters [
-	"A read-only text, empty, without highlight. Its widget, when built, calls the owner hooks then puts the highlights."
+	"A read-only text, empty, without highlight, without line numbers, at 100 %. Its widget, when built, calls the owner hooks then puts the highlights."
 
 	decorators := OrderedCollection new.
 	widgetBuiltBlocks := OrderedCollection new.
 	cursorMovedBlocks := OrderedCollection new.
+	zoomChangedBlocks := OrderedCollection new.
+	showsLineNumbers := false.
+	zoom := MMCZoomModel new.
+	zoom whenChangedDo: [ self applyZoom ].
 	textPresenter := self newText.
 	textPresenter beNotEditable.
 	textPresenter contextMenu: [
@@ -191,6 +237,13 @@ MMCCodePanelPresenter >> inspectEntity: anEntity [
 	inspectBlock
 		ifNil: [ anEntity inspect ]
 		ifNotNil: [ :block | block value: anEntity ]
+]
+
+{ #category : 'line numbers' }
+MMCCodePanelPresenter >> installLineNumbersOn: aTextWidget [
+	"Add the line number ruler to aTextWidget (Rubric ignores it when already there)."
+
+	aTextWidget withRuler: MMCLineNumberRuler new
 ]
 
 { #category : 'context menu' }
@@ -215,6 +268,26 @@ MMCCodePanelPresenter >> removeHighlightsFromWidget [
 
 	textPresenter hasAdapter ifTrue: [
 		textPresenter removeAllTextSegmentDecorations ]
+]
+
+{ #category : 'zoom' }
+MMCCodePanelPresenter >> resetZoom [
+	"Back to 100 %."
+
+	zoom reset
+]
+
+{ #category : 'zoom' }
+MMCCodePanelPresenter >> scrollTopLine: anIndex of: aWidget [
+	"Scroll the pane of aWidget so that the paragraph line anIndex is at its top (as far as the text allows)."
+
+	| lines pane target |
+	lines := aWidget textArea paragraph ifNotNil: [ :each | each lines ].
+	(lines isNil or: [ lines isEmpty ]) ifTrue: [ ^ self ].
+	pane := aWidget scrollPane.
+	target := ((lines at: (anIndex min: lines size)) top max: 0) min:
+		          pane vLeftoverScrollRange.
+	pane scrollBy: 0 @ (pane offset y - target)
 ]
 
 { #category : 'selection' }
@@ -252,6 +325,18 @@ MMCCodePanelPresenter >> showInterval: anInterval [
 				do: [ :error | "no layout yet: nothing to scroll" ] ]
 ]
 
+{ #category : 'line numbers' }
+MMCCodePanelPresenter >> showLineNumbers: aBoolean [
+	"Show (true) or hide the line number of each source line at the left of the text. Works before and after the widget exists."
+
+	showsLineNumbers := aBoolean.
+	self textWidget ifNotNil: [ :widget |
+			aBoolean
+				ifTrue: [ self installLineNumbersOn: widget ]
+				ifFalse: [ widget withoutRulerNamed: MMCLineNumberRuler key ].
+			MMCFlameRulerInstaller refreshLayoutOf: widget ]
+]
+
 { #category : 'text' }
 MMCCodePanelPresenter >> showText: aString highlightSpecs: aCollection [
 	"Show aString with the highlights of aCollection (see #highlightSpecs:) and the caret at the start: the decorations are removed first, then the text changes, then the new highlights are put (once the widget exists)."
@@ -261,6 +346,13 @@ MMCCodePanelPresenter >> showText: aString highlightSpecs: aCollection [
 	textPresenter selectionInterval: (1 to: 0).
 	self highlightSpecs: aCollection.
 	self applyHighlights
+]
+
+{ #category : 'line numbers' }
+MMCCodePanelPresenter >> showsLineNumbers [
+	"True when the line numbers are shown (or will be, once the widget is built)."
+
+	^ showsLineNumbers
 ]
 
 { #category : 'events' }
@@ -341,14 +433,29 @@ MMCCodePanelPresenter >> textWidget [
 
 { #category : 'events' }
 MMCCodePanelPresenter >> textWidgetBuilt [
-	"The widget exists: the owner hooks, the cursor subscriptions, then the highlights."
+	"The widget exists: the owner hooks, the line numbers when enabled, the cursor subscriptions, the highlights, and a zoom other than 100 % is applied a little later (the style font of the widget is applied right after this event and would replace it)."
 
 	| widget |
 	widget := self textWidget.
+	baseFont := nil.
 	widgetBuiltBlocks do: [ :each | each cull: widget ].
+	showsLineNumbers ifTrue: [ self installLineNumbersOn: widget ].
 	cursorMovedBlocks do: [ :each |
 		self subscribe: each toCursorOf: widget ].
-	self applyHighlights
+	self applyHighlights.
+	zoom isDefault ifFalse: [
+		UIManager default defer: [ self applyZoom ] ]
+]
+
+{ #category : 'zoom' }
+MMCCodePanelPresenter >> topVisibleLineIn: aWidget [
+	"Index of the paragraph line at the top of the pane (1 when not laid out)."
+
+	| lines offset |
+	lines := aWidget textArea paragraph ifNotNil: [ :each | each lines ].
+	(lines isNil or: [ lines isEmpty ]) ifTrue: [ ^ 1 ].
+	offset := aWidget scrollPane offset y.
+	^ (lines findFirst: [ :each | each bottom > offset ]) max: 1
 ]
 
 { #category : 'events' }
@@ -367,6 +474,13 @@ MMCCodePanelPresenter >> whenWidgetBuiltDo: aBlock [
 	widgetBuiltBlocks add: aBlock
 ]
 
+{ #category : 'zoom' }
+MMCCodePanelPresenter >> whenZoomChangedDo: aBlock [
+	"Evaluate aBlock (with the panel) after a zoom was applied to the text."
+
+	zoomChangedBlocks add: aBlock
+]
+
 { #category : 'wrapping' }
 MMCCodePanelPresenter >> wrapLines [
 	"Answer whether the long lines are wrapped."
@@ -381,4 +495,39 @@ MMCCodePanelPresenter >> wrapLines: aBoolean [
 	aBoolean
 		ifTrue: [ textPresenter beWrapWord ]
 		ifFalse: [ textPresenter beNotWrapWord ]
+]
+
+{ #category : 'zoom' }
+MMCCodePanelPresenter >> zoom [
+	"The zoom model of the text (shared with the controls)."
+
+	^ zoom
+]
+
+{ #category : 'zoom' }
+MMCCodePanelPresenter >> zoomIn [
+	"One zoom step larger."
+
+	zoom zoomIn
+]
+
+{ #category : 'zoom' }
+MMCCodePanelPresenter >> zoomOut [
+	"One zoom step smaller."
+
+	zoom zoomOut
+]
+
+{ #category : 'zoom' }
+MMCCodePanelPresenter >> zoomPercent [
+	"The zoom of the text, in percent."
+
+	^ zoom percent
+]
+
+{ #category : 'zoom' }
+MMCCodePanelPresenter >> zoomPercent: aNumber [
+	"Zoom the text to aNumber percent (clamped, in steps)."
+
+	zoom percent: aNumber
 ]

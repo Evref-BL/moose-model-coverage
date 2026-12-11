@@ -170,6 +170,35 @@ MMCComparisonPresenterFlamesWindowTest >> testShowInfosOpensOneWindowAndASecondC
 			self assert: first presenter == presenter infosPresenter ]
 ]
 
+{ #category : 'tests - zoom and line numbers' }
+MMCComparisonPresenterFlamesWindowTest >> testSwitchingFileAfterZoomKeepsTheZoomAndTheLineNumbers [
+
+	| presenter base |
+	presenter := self longPresenter.
+	self withOpenWindowOf: presenter do: [ :window |
+			base := self fontSizeOf: presenter.
+			presenter fileSelectionChangedTo:
+				(presenter fileNodeNamed: 'long.java').
+			self zoomOf: presenter to: 150.
+			presenter fileSelectionChangedTo:
+				(presenter fileNodeNamed: 'G.java').
+			self waitUpTo: 400 until: [ false ].
+			self assert: presenter codePanel zoomPercent equals: 150.
+			self
+				assert: (self fontSizeOf: presenter)
+				equals: (base * 3 / 2) rounded.
+			self assert: (self numberRulersOf: presenter) size equals: 1.
+			self assert: presenter codePanel showsLineNumbers.
+			presenter fileSelectionChangedTo:
+				(presenter fileNodeNamed: 'long.java').
+			self waitUpTo: 400 until: [ false ].
+			self
+				assert: (self fontSizeOf: presenter)
+				equals: (base * 3 / 2) rounded.
+			self assert: (self numberRulersOf: presenter) size equals: 1.
+			self assertBothFlamesAreOnTheirLinesOf: presenter ]
+]
+
 { #category : 'tests' }
 MMCComparisonPresenterFlamesWindowTest >> testSwitchingFileRefreshesTheFlamesAndClearsTheEmphasis [
 
@@ -265,4 +294,64 @@ MMCComparisonPresenterFlamesWindowTest >> testTheRulersAreInstalledWithTheExpect
 			self assert: (keys includesAll:
 					 #( #flameDiagram #comparisonFlameDiagramA
 					    #flameScrollbar )) ]
+]
+
+{ #category : 'tests - zoom and line numbers' }
+MMCComparisonPresenterFlamesWindowTest >> testTheTextHasTheLineNumberRuler [
+
+	| presenter |
+	presenter := self longPresenter.
+	self withOpenWindowOf: presenter do: [ :window |
+			self assert: (self numberRulersOf: presenter) size equals: 1.
+			self assert: (self numberRulersOf: presenter) first level equals: 3.
+			self
+				assert: (self numberRulersOf: presenter) first class
+				equals: MMCLineNumberRuler ]
+]
+
+{ #category : 'tests - zoom and line numbers' }
+MMCComparisonPresenterFlamesWindowTest >> testTheZoomButtonsDriveTheTextFont [
+
+	| presenter base |
+	presenter := self longPresenter.
+	self withOpenWindowOf: presenter do: [ :window |
+			base := self fontSizeOf: presenter.
+			(presenter zoomControls instVarNamed: #inButton) click.
+			self waitUpTo: 400 until: [ false ].
+			self assert: presenter codePanel zoomPercent equals: 110.
+			self
+				assert: (self fontSizeOf: presenter)
+				equals: (base * 11 / 10) rounded.
+			(presenter zoomControls instVarNamed: #labelButton) click.
+			self waitUpTo: 400 until: [ false ].
+			self assert: (self fontSizeOf: presenter) equals: base ]
+]
+
+{ #category : 'tests - zoom and line numbers' }
+MMCComparisonPresenterFlamesWindowTest >> testZoomKeepsBothFlamesAlignedOnTheSameLines [
+	"Both flames (A and B) keep their boxes on the lines of the text at 100, 150, 60 and 100 %, and back at 100 % the offsets are the ones of the start."
+
+	| presenter before after |
+	presenter := self longPresenter.
+	self withOpenWindowOf: presenter do: [ :window |
+			presenter fileSelectionChangedTo:
+				(presenter fileNodeNamed: 'long.java').
+			self waitUpTo: 400 until: [ false ].
+			self assert: presenter flameRulerA frames size > 1.
+			self assert: presenter flameRulerB frames size > 1.
+			before := nil.
+			{ 100. 150. 60. 100 } do: [ :percent |
+					self zoomOf: presenter to: percent.
+					self assertBothFlamesAreOnTheirLinesOf: presenter.
+					before ifNil: [
+							before := (self
+								           boxOffsetsOfRuler: presenter flameRulerB
+								           in: presenter) collect: #first ].
+					after := (self
+						          boxOffsetsOfRuler: presenter flameRulerB
+						          in: presenter) collect: #first ].
+			self assert: after size equals: before size.
+			after
+				with: before
+				do: [ :a :b | self assert: a closeTo: b precision: 1 ] ]
 ]

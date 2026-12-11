@@ -340,6 +340,32 @@ MMCComparisonPresenterLayoutTest >> testTheBannerIsTheVerdictAndThePointerToTheW
 			   '2 warning(s): see Infos (Warnings tab)' )
 ]
 
+{ #category : 'tests - zoom and line numbers' }
+MMCComparisonPresenterLayoutTest >> testTheCodePanelShowsLineNumbersAndStartsAt100 [
+
+	| presenter |
+	presenter := self treePresenter.
+	self assert: presenter codePanel showsLineNumbers.
+	self assert: presenter codePanel zoomPercent equals: 100
+]
+
+{ #category : 'tests - zoom and line numbers' }
+MMCComparisonPresenterLayoutTest >> testTheComparisonHasOneZoomControlSharingTheZoomOfTheCodePanel [
+
+	| presenter controls |
+	presenter := self treePresenter.
+	self
+		assert: presenter zoomControls class
+		equals: MMCZoomControlsPresenter.
+	self assert:
+		presenter zoomControls zoomModel == presenter codePanel zoom.
+	controls := presenter codePanelLayout children first children
+		            select: [ :each |
+		            each isKindOf: MMCZoomControlsPresenter ].
+	self assert: controls size equals: 1.
+	self assert: controls first == presenter zoomControls
+]
+
 { #category : 'tests' }
 MMCComparisonPresenterLayoutTest >> testTheFlameRulersAndTheInfosDoNotExistWithoutWindow [
 
@@ -444,6 +470,33 @@ MMCComparisonPresenterLayoutTest >> testTheWidgetsOfTheFivePanesExistWithTheirCl
 	self assert: presenter bannerPresenter class equals: SpTextPresenter.
 	self deny:
 		presenter navigationAPresenter == presenter navigationBPresenter
+]
+
+{ #category : 'tests - zoom and line numbers' }
+MMCComparisonPresenterLayoutTest >> testTheZoomControlsOpenNoWindowWhenOnlyThePresenterIsRequested [
+
+	| windows |
+	windows := self windowCount.
+	self treePresenter zoomControls.
+	self assert: self windowCount equals: windows
+]
+
+{ #category : 'tests - zoom and line numbers' }
+MMCComparisonPresenterLayoutTest >> testTheZoomRowIsOneLineHighAboveTheCodePanel [
+
+	| presenter layout row |
+	presenter := self treePresenter.
+	layout := presenter codePanelLayout.
+	row := layout children first.
+	self assert: layout children second == presenter codePanel.
+	self
+		assert: (layout constraintsFor: row) height
+		equals: presenter zoomControls preferredHeight.
+	self assert: presenter zoomControls preferredHeight
+		< (MMCFontMetrics lineHeight * 2).
+	self
+		assert: presenter zoomControls preferredHeight
+		equals: MMCFontMetrics lineHeight + (MMCFontMetrics scaled: 8)
 ]
 
 { #category : 'tests' }

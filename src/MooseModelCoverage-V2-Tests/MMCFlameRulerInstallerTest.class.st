@@ -192,6 +192,68 @@ MMCFlameRulerInstallerTest >> testOnlyALeftRuler [
 ]
 
 { #category : 'tests' }
+MMCFlameRulerInstallerTest >> testRefreshLayoutAfterAFontChangeLaysTheTextOutAgain [
+
+	| flame bar before |
+	flame := self newRulerOf: MMCFlameRuler.
+	bar := MMCScrollbarRuler new.
+	self newMorph.
+	MMCFlameRulerInstaller
+		installOn: morph
+		left: nil
+		right: flame
+		scrollbar: bar.
+	before := morph textArea paragraph lines first height.
+	morph textArea font: (LogicalFont
+			 familyName: morph textArea font familyName
+			 pointSize: morph textArea font pointSize * 2).
+	self
+		shouldnt: [ MMCFlameRulerInstaller refreshLayoutOf: morph ]
+		raise: Error.
+	self assert: morph textArea paragraph lines first height > before.
+	self assert: morph textArea paragraph lines size equals: 11
+]
+
+{ #category : 'tests' }
+MMCFlameRulerInstallerTest >> testRefreshLayoutOfAMorphWithAFlameAndAScrollbarKeepsTheRulers [
+
+	| flame bar rulers |
+	flame := self newRulerOf: MMCFlameRuler.
+	bar := MMCScrollbarRuler new.
+	self newMorph.
+	MMCFlameRulerInstaller
+		installOn: morph
+		left: nil
+		right: flame
+		scrollbar: bar.
+	rulers := morph rulers copy.
+	self
+		shouldnt: [ MMCFlameRulerInstaller refreshLayoutOf: morph ]
+		raise: Error.
+	self assert: morph rulers asArray equals: rulers asArray.
+	self assert: (morph rulers includes: flame).
+	self assert: (morph rulers includes: bar)
+]
+
+{ #category : 'tests' }
+MMCFlameRulerInstallerTest >> testRefreshLayoutOfAMorphWithoutRulersDoesNotFail [
+
+	self newMorph.
+	self
+		shouldnt: [ MMCFlameRulerInstaller refreshLayoutOf: morph ]
+		raise: Error.
+	self assert: morph textArea paragraph lines size > 0
+]
+
+{ #category : 'tests' }
+MMCFlameRulerInstallerTest >> testRefreshLayoutOfNilDoesNothing [
+
+	self
+		shouldnt: [ MMCFlameRulerInstaller refreshLayoutOf: nil ]
+		raise: Error
+]
+
+{ #category : 'tests' }
 MMCFlameRulerInstallerTest >> testRulersAreOnTheirSides [
 
 	| left right bar |

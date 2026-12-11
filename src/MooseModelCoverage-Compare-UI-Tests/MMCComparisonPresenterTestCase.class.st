@@ -12,6 +12,44 @@ Class {
 	#package : 'MooseModelCoverage-Compare-UI-Tests'
 }
 
+{ #category : 'helpers - zoom' }
+MMCComparisonPresenterTestCase >> assertBothFlamesAreOnTheirLinesOf: aPresenter [
+	"Every box of the flame of A and of the flame of B starts and ends on the lines of its first and last characters, within the designed inset (10 % of a line, centred) + 1 pixel, and never outside of them: the boxes keep the same lines whatever the zoom."
+
+	| count |
+	count := 0.
+	{
+		aPresenter flameRulerA.
+		aPresenter flameRulerB } do: [ :ruler |
+			(self boxOffsetsOfRuler: ruler in: aPresenter) do: [ :each |
+					| tolerance |
+					count := count + 1.
+					tolerance := each third * 0.1 + 1.
+					self assert: each first abs <= tolerance.
+					self assert: each second abs <= tolerance.
+					self assert: each first >= -1.
+					self assert: each second <= 1 ] ].
+	self assert: count > 0 description: 'no flame box to check'
+]
+
+{ #category : 'helpers - zoom' }
+MMCComparisonPresenterTestCase >> boxOffsetsOfRuler: aRuler in: aPresenter [
+	"For each frame of aRuler: { top of its box minus the top of the line of its first character. bottom of its box minus the bottom of the line of its last character. height of the first line } (world coordinates)."
+
+	| origin |
+	origin := aPresenter textWidget textArea boundsInWorld top.
+	^ aRuler frames collect: [ :frame |
+			  | box first last |
+			  box := aRuler boundsOf: frame.
+			  self assert: box notNil.
+			  first := self paragraphLineOf: frame in: aPresenter first: true.
+			  last := self paragraphLineOf: frame in: aPresenter first: false.
+			  {
+				  (box top - (first top + origin)).
+				  (box bottom - (last bottom + origin)).
+				  first height } ]
+]
+
 { #category : 'helpers' }
 MMCComparisonPresenterTestCase >> closeInfosOfPresenters [
 	"Close, through their own reference, the infos windows opened by the presenters of this test."
@@ -24,11 +62,43 @@ MMCComparisonPresenterTestCase >> closeInfosOfPresenters [
 	presenters := nil
 ]
 
+{ #category : 'helpers - zoom' }
+MMCComparisonPresenterTestCase >> fontSizeOf: aPresenter [
+
+	^ aPresenter textWidget textArea font pointSize
+]
+
 { #category : 'helpers' }
 MMCComparisonPresenterTestCase >> incomparablePresenter [
 	"Not opened presenter on two models whose root folders differ."
 
 	^ self presenterOn: self incomparableComparison
+]
+
+{ #category : 'helpers - zoom' }
+MMCComparisonPresenterTestCase >> longPresenter [
+	"Not opened presenter on the long fixture (a 61 line file long.java among the tree files), every file computed."
+
+	^ self presenterOn: self computedLongComparison
+]
+
+{ #category : 'helpers - zoom' }
+MMCComparisonPresenterTestCase >> numberRulersOf: aPresenter [
+
+	^ aPresenter textWidget rulers select: [ :each |
+		  each key = #mmcLineNumbers ]
+]
+
+{ #category : 'helpers - zoom' }
+MMCComparisonPresenterTestCase >> paragraphLineOf: aFrame in: aPresenter first: aBoolean [
+	"The paragraph line of the first (or last) character of aFrame."
+
+	| position |
+	position := aBoolean
+		            ifTrue: [ aFrame interval first ]
+		            ifFalse: [ aFrame interval last ].
+	^ aPresenter textWidget textArea paragraph lines detect: [ :each |
+		  each first <= position and: [ position <= each last ] ]
 ]
 
 { #category : 'helpers' }
@@ -148,4 +218,12 @@ MMCComparisonPresenterTestCase >> withOpenWindowOf: aPresenter do: aBlock [
 						do: [ :e | e return ] ].
 			openedWindow := nil.
 			self assert: self windowCount equals: windowsBefore ]
+]
+
+{ #category : 'helpers - zoom' }
+MMCComparisonPresenterTestCase >> zoomOf: aPresenter to: aPercent [
+	"Zoom the code panel of aPresenter (one zoom for the text and both flames) and let Morphic lay the text out."
+
+	aPresenter codePanel zoomPercent: aPercent.
+	self waitUpTo: 400 until: [ false ]
 ]
