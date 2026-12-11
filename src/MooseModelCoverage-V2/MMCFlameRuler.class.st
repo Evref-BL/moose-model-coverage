@@ -27,16 +27,50 @@ Class {
 		'dragging',
 		'grabOffset',
 		'columnIndex',
-		'labelCacheFont'
+		'labelCacheFont',
+		'mirrored',
+		'backgroundAction',
+		'pressPoint'
 	],
 	#category : 'MooseModelCoverage-V2',
 	#package : 'MooseModelCoverage-V2'
 }
 
+{ #category : 'shared setup' }
+MMCFlameRuler class >> configureGeometry: aGeometry fitHeight: aHeight palette: aPalette [
+	"Configure aGeometry (nil accepted: answered as is) to be drawn by a flame ruler: fit to aHeight, region color by type and depth in aPalette, heat color by depth. Answer aGeometry."
+
+	| typeName |
+	aGeometry ifNil: [ ^ nil ].
+	typeName := self typeNameBlock.
+	aGeometry
+		fitHeight: aHeight;
+		colorBlock: [ :region :row |
+			aPalette
+				colorForType: (typeName value: region entity)
+				depth: row - 1 ];
+		heatColorBlock: [ :depth | self heatColorForDepth: depth ].
+	^ aGeometry
+]
+
+{ #category : 'shared setup' }
+MMCFlameRuler class >> heatColorForDepth: aDepth [
+	"From yellow (depth 1) to red (depth 6 and more): the heat color of a depth, shared by the flames, the tints and the legend of the layers."
+
+	^ Color h: 60 - ((aDepth - 1 min: 5) * 12) s: 0.85 v: 0.95
+]
+
 { #category : 'accessing' }
 MMCFlameRuler class >> key [
 
 	^ #flameDiagram
+]
+
+{ #category : 'shared setup' }
+MMCFlameRuler class >> typeNameBlock [
+	"The one-argument block answering the type name of an entity (nil for nil): the key of the palette colors."
+
+	^ [ :entity | entity ifNotNil: [ MMCTypeName ofClass: entity class ] ]
 ]
 
 { #category : 'drawing' }
@@ -121,17 +155,33 @@ MMCFlameRuler >> boundsOf: aFrame [
 	^ self boundsOf: aFrame firstLine: range first lastLine: range last
 ]
 
-{ #category : 'alignment' }
+{ #category : 'geometry' }
 MMCFlameRuler >> boundsOf: aFrame firstLine: aFirstLine lastLine: aLastLine [
-	"The screen rectangle of aFrame whose paragraph lines are aFirstLine to aLastLine (see #boundsOf:). The text must be laid out."
+	"The screen rectangle of aFrame whose paragraph lines are aFirstLine to aLastLine (see #boundsOf:). The text must be laid out. The frame keeps the whole width of its column (mirrored or not); its top is in the slice of its first line and its bottom in the slice of its last line when it shares them with other frames of the column (see MMCFlameLayout class>>subBoxTopOf:height:slot:count:), and in the whole line otherwise: every box is 10 % thinner than its slice, centred on it."
 
-	| left width |
-	width := self columnWidth.
-	left := self bounds left + self horizontalPadding
-	        + (aFrame column - 1 * width).
-	^ (left @ (spansLines at: aFirstLine) top corner:
-		   left + width @ (spansLines at: aLastLine) bottom) translateBy:
-		  self scrollShift
+	| left first last top bottom |
+	left := self columnLeftOf: aFrame column.
+	first := spansLines at: aFirstLine.
+	last := spansLines at: aLastLine.
+	top := MMCFlameLayout
+		       subBoxTopOf: first top rounded
+		       height: (first height rounded max: 1)
+		       slot: aFrame firstLineSlot
+		       count: aFrame firstLineCount.
+	bottom := MMCFlameLayout
+		          subBoxBottomOf: last top rounded
+		          height: (last height rounded max: 1)
+		          slot: aFrame lastLineSlot
+		          count: aFrame lastLineCount.
+	^ (left @ top corner: left + self columnWidth @ (bottom max: top + 1))
+		  translateBy: self scrollShift
+]
+
+{ #category : 'events' }
+MMCFlameRuler >> clickTolerance [
+	"Pixels the mouse may move between press and release for a click."
+
+	^ 4
 ]
 
 { #category : 'colors' }
@@ -163,6 +213,19 @@ MMCFlameRuler >> columnIndex [
 							                  (ranges at: frame) first ]).
 						                 (all collect: [ :frame |
 							                  (ranges at: frame) last ]) } ] ]
+]
+
+{ #category : 'geometry' }
+MMCFlameRuler >> columnLeftOf: aColumn [
+	"The left x of the box of the column aColumn (see MMCFlameLayout class>>leftOfColumn:width:padding:from:right:mirrored:)."
+
+	^ MMCFlameLayout
+		  leftOfColumn: aColumn
+		  width: self columnWidth
+		  padding: self horizontalPadding
+		  from: self bounds left
+		  right: self bounds right
+		  mirrored: self isMirrored
 ]
 
 { #category : 'accessing' }
@@ -321,6 +384,16 @@ MMCFlameRuler >> drawFrame: aFrame in: aBox on: aCanvas [
 ]
 
 { #category : 'drawing' }
+MMCFlameRuler >> drawGroupOutline: aRectangle on: aCanvas [
+	"The dashed rounded outline (1 pixel dashes, see MMCFlameLayout class>>groupOutlineDashesOf:) of a group of frames sharing a line, in a subtle semi-transparent grey that suits dark and light themes. Decoration only."
+
+	| dashColor |
+	dashColor := self groupOutlineColor.
+	(MMCFlameLayout groupOutlineDashesOf: aRectangle) do: [ :each |
+		aCanvas fillRectangle: each color: dashColor ]
+]
+
+{ #category : 'drawing' }
 MMCFlameRuler >> drawHandleOn: aCanvas [
 	"The handle: a light band, a line in its middle and a grip (three dots) in the middle of the visible part of the widget (not of the part being redrawn: the grip stays still). Mid-gray inks: visible on light and dark themes."
 
@@ -364,21 +437,29 @@ MMCFlameRuler >> drawNameOf: aFrame fill: aColor in: aBox on: aCanvas [
 
 { #category : 'drawing' }
 MMCFlameRuler >> drawOn: aCanvas [
-	"The rectangles, clipped to the ruler, then the handle. Only the frames touching the clipping rectangle are visited (binary searches on the lines and on the frames of each column), whatever the number of frames."
+	"The rectangles, clipped to the ruler, then the dashed outlines of the groups (frames sharing a line, drawn once each above the boxes), then the handle. Only the frames touching the clipping rectangle are visited (binary searches on the lines and on the frames of each column), whatever the number of frames."
 
 	super drawOn: aCanvas.
 	layout ifNil: [ ^ self ].
 	self currentSpans ifNil: [ ^ self ].
 	aCanvas clipBy: self bounds during: [ :clipped |
-			| clip visible |
+			| clip visible outlines |
 			clip := clipped clipRect.
+			outlines := Dictionary new.
 			visible := self visibleLinesIn: clip.
 			visible ifNotNil: [
 					self visibleFramesIn: visible do: [ :each :first :last |
 							| box |
 							box := self boundsOf: each firstLine: first lastLine: last.
 							(box intersects: clip) ifTrue: [
-								self drawFrame: each in: box on: clipped ] ] ].
+								self drawFrame: each in: box on: clipped ].
+							each isGrouped ifTrue: [
+									outlines
+										at: each column @ each groupFirstLine
+										ifAbsentPut: [ self groupOutlineBoundsOf: each ] ] ] ].
+			outlines do: [ :each |
+					(each notNil and: [ each intersects: clip ]) ifTrue: [
+						self drawGroupOutline: each on: clipped ] ].
 			self drawHandleOn: clipped ]
 ]
 
@@ -415,14 +496,19 @@ MMCFlameRuler >> flameFraction: aNumberOrNil [
 	self changed
 ]
 
-{ #category : 'events' }
+{ #category : 'geometry' }
 MMCFlameRuler >> frameAtPoint: aPoint [
-	"Answer the frame under aPoint (screen coordinates), or nil: the one of the column of the point covering its line, the one starting last (the top one). Binary search, whatever the number of frames."
+	"Answer the frame under aPoint (screen coordinates), or nil: among the frames of the column of the point covering its line (the frames sharing a line are stacked along it, each in its slice, see MMCFlameFrame>>subSlot), the one whose box (see #boundsOf:firstLine:lastLine:) contains the point; the dashed outline of a group is never a target. Binary search of the last frame starting at or before the line, then a scan back over the frames still covering it: O(log n + k) whatever the number of frames."
 
 	| column data line frames firsts lasts low high i |
 	layout ifNil: [ ^ nil ].
-	column := aPoint x - self bounds left - self horizontalPadding
-	          // self columnWidth + 1.
+	column := MMCFlameLayout
+		          columnAtX: aPoint x
+		          width: self columnWidth
+		          padding: self horizontalPadding
+		          from: self bounds left
+		          right: self bounds right
+		          mirrored: self isMirrored.
 	(column between: 1 and: layout columnCount) ifFalse: [ ^ nil ].
 	self currentSpans ifNil: [ ^ nil ].
 	data := self columnIndex ifNil: [ ^ nil ].
@@ -441,9 +527,17 @@ MMCFlameRuler >> frameAtPoint: aPoint [
 			(firsts at: i) <= line
 				ifTrue: [ low := i ]
 				ifFalse: [ high := i - 1 ] ].
-	^ (low >= 1 and: [ (lasts at: low) >= line ])
-		  ifTrue: [ frames at: low ]
-		  ifFalse: [ nil ]
+	i := low.
+	[ i >= 1 and: [ (lasts at: i) >= line ] ] whileTrue: [
+			| frame |
+			frame := frames at: i.
+			((self
+				  boundsOf: frame
+				  firstLine: (firsts at: i)
+				  lastLine: (lasts at: i)) containsPoint: aPoint) ifTrue: [
+				^ frame ].
+			i := i - 1 ].
+	^ nil
 ]
 
 { #category : 'alignment' }
@@ -533,6 +627,32 @@ MMCFlameRuler >> geometry: aGeometry [
 	self paragraphProvider ifNotNil: [ :provider | provider manageLayout ]
 ]
 
+{ #category : 'geometry' }
+MMCFlameRuler >> groupOutlineBoundsOf: aFrame [
+	"The screen rectangle of the dashed outline of the group of aFrame (see MMCFlameLayout class>>groupOutlineBoundsLeft:width:firstLineTop:lastLineBottom:): its column from the top of the first line of the group to the bottom of its last line. Nil when the frame is alone or the text is not laid out. Purely decorative: not a target of the mouse."
+
+	| first last |
+	aFrame isGrouped ifFalse: [ ^ nil ].
+	spansLines ifNil: [ ^ nil ].
+	(aFrame groupLastLine <= spansLines size and: [
+		 aFrame groupFirstLine >= 1 ]) ifFalse: [ ^ nil ].
+	first := spansLines at: aFrame groupFirstLine.
+	last := spansLines at: aFrame groupLastLine.
+	^ (MMCFlameLayout
+		   groupOutlineBoundsLeft: (self columnLeftOf: aFrame column)
+		   width: self columnWidth
+		   firstLineTop: first top rounded
+		   lastLineBottom: last bottom rounded) translateBy:
+		  self scrollShift
+]
+
+{ #category : 'drawing' }
+MMCFlameRuler >> groupOutlineColor [
+	"The colour of the dashed outline of the groups: a mid grey, semi-transparent."
+
+	^ (Color gray: 0.6) alpha: 0.75
+]
+
 { #category : 'handle' }
 MMCFlameRuler >> handleBounds [
 	"Same as #resizeHandleBounds."
@@ -594,6 +714,13 @@ MMCFlameRuler >> isDraggingHandle [
 	"Is the handle being dragged (the mouse is captured)?"
 
 	^ dragging == true
+]
+
+{ #category : 'mirroring' }
+MMCFlameRuler >> isMirrored [
+	"Is the diagram the mirror image of the normal one (on the left of the text)?"
+
+	^ mirrored == true
 ]
 
 { #category : 'handle' }
@@ -659,14 +786,14 @@ MMCFlameRuler >> level [
 
 { #category : 'alignment' }
 MMCFlameRuler >> lineIndexBelow: aNumber [
-	"Index of the first paragraph line whose bottom (coordinates of the paragraph) is not above aNumber (binary search); the number of lines + 1 when there is none. The text must be laid out."
+	"Index of the first paragraph line containing aNumber or lying below it (binary search), i.e. whose bottom (coordinates of the paragraph) is strictly greater than aNumber; the number of lines + 1 when there is none. Convention: a line occupies [top, bottom), top inclusive and bottom EXCLUSIVE. The text must be laid out."
 
 	| low high middle |
 	low := 1.
 	high := spansLines size + 1.
 	[ low < high ] whileTrue: [
 			middle := low + high // 2.
-			(spansLines at: middle) bottom < aNumber
+			(spansLines at: middle) bottom <= aNumber
 				ifTrue: [ low := middle + 1 ]
 				ifFalse: [ high := middle ] ].
 	^ low
@@ -686,29 +813,31 @@ MMCFlameRuler >> minimumColumnWidth [
 	^ MMCFlameLayout minimumColumnWidth
 ]
 
+{ #category : 'mirroring' }
+MMCFlameRuler >> mirrored: aBoolean [
+	"Mirrored: the ruler is on the left of the text, the columns grow to the left from the edge next to the text, and the handle is on that edge (mirror image of the normal mode). To be set before the ruler is added to the text morph (the side is read when it is laid out)."
+
+	mirrored := aBoolean == true.
+	self changed
+]
+
 { #category : 'events' }
 MMCFlameRuler >> mouseDown: anEvent [
-	"On the handle: start the drag (the mouse is captured) or, at a double click, give back the default share. On a rectangle: select its entity."
+	"On the handle: start the drag (the mouse is captured) or, at a double click, give back the default share. On a rectangle: select its entity. Elsewhere in the panel: a possible background click, confirmed by #mouseUp: when the mouse did not move (see #onBackgroundClicked:)."
 
-	| frame now |
+	| frame |
+	pressPoint := nil.
 	(self isOverResizeHandle: anEvent position) ifTrue: [
-			now := Time millisecondClockValue.
-			anEvent hand newMouseFocus: self.
-			(lastHandleClick notNil and: [
-				 now - lastHandleClick between: 0 and: 500 ])
-				ifTrue: [
-						lastHandleClick := nil.
-						dragging := false.
-						self resetFraction ]
-				ifFalse: [
-						lastHandleClick := now.
-						grabOffset := anEvent position x - self resizeHandleBounds left.
-						dragging := true ].
-			self showResizeCursorOn: anEvent hand.
+			self startHandleDragAt: anEvent.
 			^ self ].
-	(layout isNil or: [ selectionAction isNil ]) ifTrue: [ ^ self ].
+	layout ifNil: [
+			pressPoint := anEvent position.
+			^ self ].
 	frame := self frameAtPoint: anEvent position.
-	(frame notNil and: [ frame entity notNil ]) ifTrue: [
+	frame ifNil: [
+			pressPoint := anEvent position.
+			^ self ].
+	(frame entity notNil and: [ selectionAction notNil ]) ifTrue: [
 		selectionAction value: frame entity ]
 ]
 
@@ -727,8 +856,11 @@ MMCFlameRuler >> mouseLeave: anEvent [
 
 { #category : 'events' }
 MMCFlameRuler >> mouseMove: anEvent [
-	"While the handle is dragged (even outside of it: the mouse is captured) resize; else the cursor follows the handle."
+	"While the handle is dragged (even outside of it: the mouse is captured) resize; else the cursor follows the handle. A move beyond the click tolerance after a press on the empty area makes it a drag, not a click."
 
+	(pressPoint notNil and: [
+		 (pressPoint distanceTo: anEvent position) > self clickTolerance ])
+		ifTrue: [ pressPoint := nil ].
 	dragging == true ifTrue: [
 			self dragHandleTo: anEvent position.
 			^ self ].
@@ -751,14 +883,21 @@ MMCFlameRuler >> mousePositionForBalloon [
 
 { #category : 'events' }
 MMCFlameRuler >> mouseUp: anEvent [
-	"End of the drag: the mouse is released."
+	"End of the drag: the mouse is released. A press on the empty area released at (almost) the same place is a background click."
 
+	| press |
+	press := pressPoint.
+	pressPoint := nil.
 	dragging := false.
 	grabOffset := nil.
 	anEvent hand mouseFocus == self ifTrue: [
 		anEvent hand releaseMouseFocus: self ].
 	(self isOverResizeHandle: anEvent position) ifFalse: [
-		self restoreCursorOn: anEvent hand ]
+		self restoreCursorOn: anEvent hand ].
+	(press notNil and: [
+			 (press distanceTo: anEvent position) <= self clickTolerance and: [
+				 (self isOverResizeHandle: anEvent position) not ] ]) ifTrue: [
+		backgroundAction ifNotNil: [ :action | action value ] ]
 ]
 
 { #category : 'events' }
@@ -794,6 +933,13 @@ MMCFlameRuler >> newLabelFormFor: aString fill: aColor [
 	^ form rotateBy: #left centerAt: 0 @ 0
 ]
 
+{ #category : 'events' }
+MMCFlameRuler >> onBackgroundClicked: aBlock [
+	"aBlock (no argument) is evaluated when the empty area of the panel is clicked: not a rectangle, not the handle, not at the end of a drag. Nothing by default."
+
+	backgroundAction := aBlock
+]
+
 { #category : 'accessing' }
 MMCFlameRuler >> onSelect: aBlock [
 	"aBlock is evaluated with the entity of the clicked rectangle."
@@ -808,23 +954,33 @@ MMCFlameRuler >> resetFraction [
 	self flameFraction: nil
 ]
 
-{ #category : 'handle' }
+{ #category : 'geometry' }
 MMCFlameRuler >> resizeHandleBounds [
-	"The rectangle (world coordinates) of the handle: a vertical band at the left edge of the ruler, between the text and the rectangles, as high as the ruler."
+	"The rectangle (world coordinates) of the handle: a vertical band at the edge of the ruler next to the text (the left one, or the right one when mirrored), between the text and the rectangles, as high as the ruler."
 
-	^ self bounds topLeft extent: self handleWidth @ self bounds height
+	| bnds |
+	bnds := self bounds.
+	^ self isMirrored
+		  ifTrue: [
+		  bnds right - self handleWidth @ bnds top corner: bnds bottomRight ]
+		  ifFalse: [ bnds topLeft extent: self handleWidth @ bnds height ]
 ]
 
-{ #category : 'handle' }
+{ #category : 'geometry' }
 MMCFlameRuler >> resizeTo: aPoint [
-	"Move the handle under aPoint (world coordinates): the diagram gets the share of the widget on the right of aPoint (bounded; the text keeps at least 150 px). During a drag, the point of the handle grabbed by the mouse stays under it (no jump at the first move). Only the ruler and the text are laid out again. Nothing before the first layout."
+	"Move the handle under aPoint (world coordinates): the diagram gets the share of the widget between the handle and its outer edge (on the right of aPoint, or on its left when mirrored), bounded; the text keeps at least 150 px. During a drag, the point of the handle grabbed by the mouse stays under it (no jump at the first move). Only the ruler and the text are laid out again. Nothing before the first layout."
 
+	| handleLeft |
 	widgetBounds ifNil: [ ^ self ].
+	handleLeft := aPoint x - (grabOffset ifNil: [ 0 ]).
 	self flameFraction: (MMCFlameLayout
-			 fractionForHandleX: aPoint x - (grabOffset ifNil: [ 0 ])
+			 handleFractionForX: (self isMirrored
+					  ifTrue: [ handleLeft + self handleWidth ]
+					  ifFalse: [ handleLeft ])
 			 widgetLeft: widgetBounds left
 			 widgetRight: widgetBounds right
-			 textMinimum: (MMCFontMetrics scaled: 150))
+			 textMinimum: (MMCFontMetrics scaled: 150)
+			 mirrored: self isMirrored)
 ]
 
 { #category : 'handle' }
@@ -870,18 +1026,41 @@ MMCFlameRuler >> showBalloon: msgString hand: aHand [
 	super showBalloon: msgString hand: aHand
 ]
 
-{ #category : 'handle' }
+{ #category : 'geometry' }
 MMCFlameRuler >> showResizeCursorOn: aHand [
 	"The horizontal resize cursor while the mouse is over the handle (or while it is dragged)."
 
-	aHand showTemporaryCursor: (Cursor resizeForEdge: #left)
+	aHand showTemporaryCursor: (Cursor resizeForEdge: (self isMirrored
+				  ifTrue: [ #right ]
+				  ifFalse: [ #left ]))
 ]
 
-{ #category : 'accessing' }
+{ #category : 'geometry' }
 MMCFlameRuler >> side [
-	"The diagram is on the right of the text."
+	"The diagram is on the right of the text, on its left when mirrored."
 
-	^ #right
+	^ self isMirrored
+		  ifTrue: [ #left ]
+		  ifFalse: [ #right ]
+]
+
+{ #category : 'events' }
+MMCFlameRuler >> startHandleDragAt: anEvent [
+
+	| now |
+	now := Time millisecondClockValue.
+	anEvent hand newMouseFocus: self.
+	(lastHandleClick notNil and: [
+		 now - lastHandleClick between: 0 and: 500 ])
+		ifTrue: [
+				lastHandleClick := nil.
+				dragging := false.
+				self resetFraction ]
+		ifFalse: [
+				lastHandleClick := now.
+				grabOffset := anEvent position x - self resizeHandleBounds left.
+				dragging := true ].
+	self showResizeCursorOn: anEvent hand
 ]
 
 { #category : 'cursor' }
@@ -913,22 +1092,21 @@ MMCFlameRuler >> typeNameBlock: aBlock [
 
 { #category : 'events' }
 MMCFlameRuler >> typeNameOfEntity: anEntity [
-
 	anEntity ifNil: [ ^ '?' ].
-	^ [
-		  (typeNameBlock ifNil: [
-			   [ :each | MMCTypeName ofClass: each class ] ]) value: anEntity ]
+	^ [ (typeNameBlock ifNil: [ self class typeNameBlock ]) value: anEntity ]
 		  on: Error
 		  do: [ :error | anEntity class name ]
 ]
 
-{ #category : 'alignment' }
+{ #category : 'geometry' }
 MMCFlameRuler >> verticalSeparatorBounds [
-	"The separator is on the left edge of the diagram (the text is on its left)."
+	"The separator is on the edge of the diagram next to the text: its left edge, or its right edge when mirrored."
 
 	| bnds |
 	bnds := self bounds.
-	^ bnds topLeft corner: bnds bottomLeft + (1 @ 0)
+	^ self isMirrored
+		  ifTrue: [ bnds topRight - (1 @ 0) corner: bnds bottomRight ]
+		  ifFalse: [ bnds topLeft corner: bnds bottomLeft + (1 @ 0) ]
 ]
 
 { #category : 'alignment' }
@@ -970,8 +1148,8 @@ MMCFlameRuler >> visibleLinesIn: aRectangle [
 	first := self lineIndexBelow: aRectangle top - shift.
 	first > spansLines size ifTrue: [ ^ nil ].
 	^ first to:
-		  ((self lineIndexBelow: aRectangle bottom - shift + 1) min:
-			   spansLines size)
+	  ((self lineIndexBelow: aRectangle bottom - shift) min:
+		   spansLines size)
 ]
 
 { #category : 'layout' }

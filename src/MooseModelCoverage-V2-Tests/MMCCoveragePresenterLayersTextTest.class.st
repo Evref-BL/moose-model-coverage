@@ -103,6 +103,19 @@ MMCCoveragePresenterLayersTextTest >> addOneLineAndLongNamedRegions [
 		to: (self lineStart: 38) - 1
 ]
 
+{ #category : 'tests - frame search' }
+MMCCoveragePresenterLayersTextTest >> addSiblingInvocationsOnOneLine [
+	"Three methods side by side on the line 150 of g/G.java, inside outerM (to call after #addNestedRegionsOnManyLines, before the presenter is created): they collide in their column and are cut in three sub-boxes."
+
+	#( #( #sibA 0 4 ) #( #sibB 5 9 ) #( #sibC 10 14 ) ) do: [ :each |
+			self
+				add: FamixJavaMethod
+				named: each first asString
+				on: 'g/G.java'
+				from: (self lineStart: 150) + each second
+				to: (self lineStart: 150) + each third ]
+]
+
 { #category : 'tests - wrap and scroll bar' }
 MMCCoveragePresenterLayersTextTest >> addSingleLongLineFile [
 	"f/F.java: one line of 3000 characters holding the method wholeLine (1 to 2000) and the method startOfLine (1 to 100). To call before the presenter is created."
@@ -210,6 +223,33 @@ MMCCoveragePresenterLayersTextTest >> assertFrameOf: aName isAlignedOnItsParagra
 		assert: box bottom
 		closeTo: last bottom + textArea boundsInWorld top
 		precision: 1
+]
+
+{ #category : 'helpers - zoom' }
+MMCCoveragePresenterLayersTextTest >> assertFrameOf: aName isOnItsParagraphLinesWithinTheDesignedInsetIn: aPresenter [
+	"Every box is 10 % thinner than its slice of the lines (centred): at any zoom its top and its bottom are at most 10 % of a line height + 1 pixel away from the top of the line of its first character and from the bottom of the line of its last one."
+
+	| textArea frame lines first last box tolerance origin |
+	textArea := aPresenter layersPresenter sourceWidget textArea.
+	frame := self frameOfEntityNamed: aName in: aPresenter.
+	lines := textArea paragraph lines.
+	first := lines detect: [ :each |
+			         each first <= frame interval first and: [
+				         frame interval first <= each last ] ].
+	last := lines detect: [ :each |
+			        each first <= frame interval last and: [
+				        frame interval last <= each last ] ].
+	box := aPresenter layersPresenter flameRuler boundsOf: frame.
+	origin := textArea boundsInWorld top.
+	tolerance := first height * 0.1 + 1.
+	self assert: box top closeTo: first top + origin precision: tolerance.
+	self
+		assert: box bottom
+		closeTo: last bottom + origin
+		precision: tolerance.
+	"and never outside of the lines"
+	self assert: box top >= (first top + origin - 1).
+	self assert: box bottom <= (last bottom + origin + 1)
 ]
 
 { #category : 'helpers' }
@@ -383,6 +423,12 @@ MMCCoveragePresenterLayersTextTest >> isOnAnEdgeOfAFrame: aPoint in: aRuler [
 			  ifNil: [ false ] ]
 ]
 
+{ #category : 'helpers - zoom' }
+MMCCoveragePresenterLayersTextTest >> layersFontSizeOf: aPresenter [
+
+	^ aPresenter layersPresenter sourceWidget textArea font pointSize
+]
+
 { #category : 'helpers' }
 MMCCoveragePresenterLayersTextTest >> layersKeyOf: aPresenter [
 
@@ -479,6 +525,13 @@ MMCCoveragePresenterLayersTextTest >> openLayersOf: aPresenter [
 			(self tintMorphsOf: aPresenter) notEmpty and: [
 				aPresenter layersPresenter flameRuler columnCount > 0 ] ].
 	self waitUpTo: 500 until: [ false ]
+]
+
+{ #category : 'helpers - zoom' }
+MMCCoveragePresenterLayersTextTest >> optionsRowOf: aPresenter [
+	"The layout of the options row (wrap, zoom, open) of the Layers presenter."
+
+	^ aPresenter layersPresenter layout children second
 ]
 
 { #category : 'helpers' }
@@ -1302,6 +1355,35 @@ MMCCoveragePresenterLayersTextTest >> testFrameAtPointIsTheOneOfAnExhaustiveSear
 				self assert: hits > 0 ] ]
 ]
 
+{ #category : 'tests - frame search' }
+MMCCoveragePresenterLayersTextTest >> testFrameAtPointIsTheOneOfAnExhaustiveSearchWithSiblingsOnOneLine [
+	"Same property as testFrameAtPointIsTheOneOfAnExhaustiveSearchBeforeAndAfterScrolling with three sibling methods sharing a line (sub-slots): the binary search plus the pick by slot still answers what the pass over all the sub-boxes answers."
+
+	| presenter pane hits ruler |
+	self addManyLinesFile.
+	self addNestedRegionsOnManyLines.
+	self addSiblingInvocationsOnOneLine.
+	presenter := self newPresenter.
+	presenter showFile: (self fileNamed: 'G.java' of: presenter).
+	self withOpenWindowOf: presenter do: [ :window |
+			self openLayersOf: presenter.
+			ruler := presenter layersPresenter flameRuler.
+			self
+				assert:
+				(ruler layout frames count: [ :each | each subSlotCount = 3 ])
+				equals: 3.
+			hits := self assertFrameAtPointAgreesWithTheExhaustiveSearchIn:
+				        presenter.
+			self assert: hits > 20.
+			pane := self scrollPaneOf: presenter.
+			#( 0.3 0.5 0.7 1 ) do: [ :value |
+					pane vScrollbarValue: value.
+					self waitUpTo: 500 until: [ false ].
+					hits := self assertFrameAtPointAgreesWithTheExhaustiveSearchIn:
+						        presenter.
+					self assert: hits > 0 ] ]
+]
+
 { #category : 'tests' }
 MMCCoveragePresenterLayersTextTest >> testFrameTitleStaysSourceTextOnFlatAndLayers [
 
@@ -1569,6 +1651,61 @@ MMCCoveragePresenterLayersTextTest >> testHoveringAFrameOfTheFlameRulerShowsItsB
 ]
 
 { #category : 'tests' }
+MMCCoveragePresenterLayersTextTest >> testHoveringTheEmphasisOutlineOfTheLayersDoesNotRaise [
+	"Regression: the emphasis segment of the Layers (Layers fill, alpha 0.15) must hold its border instance variables and be locked, so that a real mouse move over it never raises (nil + 1 in RubSegmentMorph>>containsPoint:)."
+
+	| presenter |
+	presenter := self newPresenter.
+	presenter showFile: (self fileNamed: 'B.java' of: presenter).
+	self withOpenWindowOf: presenter do: [ :window |
+			| segment |
+			self openLayersOf: presenter.
+			presenter selectEntityInTree: (entities at: 'spread3').
+			self waitUpTo: 500 until: [ false ].
+			segment := (presenter layersPresenter instVarNamed:
+				            'emphasisMorphs') first.
+			self assert: segment isLocked.
+			self assert: (segment instVarNamed: 'borderWidth') equals: 2.
+			{
+				segment center.
+				(segment left @ segment center y).
+				(segment left @ segment top + 1).
+				(segment right @ segment bottom - 1) } do: [ :point |
+					[
+					self moveMouseTo: (segment localPointToGlobal: point) buttons: 0 ]
+						on: Error
+						do: [ :error | self fail: 'hover raised ' , error printString ].
+					World doOneCycleNow ] ]
+]
+
+{ #category : 'tests - zoom and line numbers' }
+MMCCoveragePresenterLayersTextTest >> testLayersCodePanelShowsLineNumbersAndStartsAt100 [
+
+	| presenter |
+	presenter := self newPresenter.
+	self assert: presenter layersPresenter codePanel showsLineNumbers.
+	self
+		assert: presenter layersPresenter codePanel zoomPercent
+		equals: 100
+]
+
+{ #category : 'tests - zoom and line numbers' }
+MMCCoveragePresenterLayersTextTest >> testLayersHostsExactlyOneZoomControlSharingTheZoomOfTheCodePanel [
+
+	| presenter layers controls |
+	presenter := self newPresenter.
+	layers := presenter layersPresenter.
+	controls := (self optionsRowOf: presenter) children select: [ :each |
+		            each isKindOf: MMCZoomControlsPresenter ].
+	self assert: controls size equals: 1.
+	self assert: controls first == layers zoomControls.
+	self assert: layers zoomControls zoomModel == layers codePanel zoom.
+	self
+		assert: layers zoomControls class
+		equals: MMCZoomControlsPresenter
+]
+
+{ #category : 'tests' }
 MMCCoveragePresenterLayersTextTest >> testLayersRenderingIsLazyWhileFlatIsSelected [
 
 	| presenter |
@@ -1581,6 +1718,22 @@ MMCCoveragePresenterLayersTextTest >> testLayersRenderingIsLazyWhileFlatIsSelect
 			self openLayersOf: presenter.
 			self assert: (self layersKeyOf: presenter) notNil.
 			self assert: (self tintMorphsOf: presenter) notEmpty ]
+]
+
+{ #category : 'tests - zoom and line numbers' }
+MMCCoveragePresenterLayersTextTest >> testLayersSourceTextHasTheLineNumberRuler [
+
+	| presenter |
+	presenter := self newPresenter.
+	presenter showFile: (self fileNamed: 'B.java' of: presenter).
+	self withOpenWindowOf: presenter do: [ :window |
+			| rulers |
+			self openLayersOf: presenter.
+			rulers := presenter layersPresenter sourceWidget rulers select: [
+				          :each | each key = #mmcLineNumbers ].
+			self assert: rulers size equals: 1.
+			self assert: rulers first level equals: 3.
+			self assert: rulers first class equals: MMCLineNumberRuler ]
 ]
 
 { #category : 'tests' }
@@ -1691,6 +1844,21 @@ MMCCoveragePresenterLayersTextTest >> testOpeningTheLayersTabOfALargeFileIsFastA
 			self assert: searching < 1000 ]
 ]
 
+{ #category : 'tests - zoom and line numbers' }
+MMCCoveragePresenterLayersTextTest >> testOptionsRowHeightIsOneLineOrTheZoomControlsWhicheverIsHigher [
+
+	| presenter constraints |
+	presenter := self newPresenter.
+	constraints := presenter layersPresenter layout constraintsFor:
+		               (self optionsRowOf: presenter).
+	self
+		assert: constraints height
+		equals:
+			(MMCFontMetrics lineHeight + (MMCFontMetrics scaled: 10) max:
+				 presenter layersPresenter zoomControls preferredHeight).
+	self assert: constraints height < (MMCFontMetrics lineHeight * 2)
+]
+
 { #category : 'tests - settings' }
 MMCCoveragePresenterLayersTextTest >> testOverridingATypeColorWithTheLayersTabShownUpdatesTheDiagramAndTheLegendAtOnce [
 	| presenter before overlay |
@@ -1716,6 +1884,27 @@ MMCCoveragePresenterLayersTextTest >> testOverridingATypeColorWithTheLayersTabSh
 			(self alignmentRowsOf: presenter) do: [ :row |
 				self assert: row third notNil.
 				self assert: row second closeTo: row third precision: 1 ] ]
+]
+
+{ #category : 'tests - zoom and line numbers' }
+MMCCoveragePresenterLayersTextTest >> testPlainCoverageTabHasNoLineNumbersNorZoom [
+
+	| presenter |
+	presenter := self newPresenter.
+	presenter showFile: (self fileNamed: 'B.java' of: presenter).
+	self deny: presenter codePanel showsLineNumbers.
+	self deny: presenter codePanel == presenter layersPresenter codePanel.
+	self withOpenWindowOf: presenter do: [ :window |
+			self waitUpTo: 500 until: [ presenter codePanel textWidget notNil ].
+			self assert: presenter codePanel textWidget notNil.
+			self assert:
+				(presenter codePanel textWidget rulers noneSatisfy: [ :each |
+					 each key = #mmcLineNumbers ]).
+			self assert: presenter codePanel zoomPercent equals: 100.
+			self deny: presenter codePanel zoom
+				== presenter layersPresenter zoomControls zoomModel.
+			presenter layersPresenter codePanel zoomIn.
+			self assert: presenter codePanel zoomPercent equals: 100 ]
 ]
 
 { #category : 'tests' }
@@ -2315,6 +2504,95 @@ MMCCoveragePresenterLayersTextTest >> testWrapLinesStaysCheckedWhenTheFileChange
 			self assert: (self paragraphLineCountOf: presenter) > 1 ]
 ]
 
+{ #category : 'tests - zoom and line numbers' }
+MMCCoveragePresenterLayersTextTest >> testZoomControlButtonsDriveTheLayersText [
+
+	| presenter controls base |
+	presenter := self newPresenter.
+	presenter showFile: (self fileNamed: 'B.java' of: presenter).
+	self withOpenWindowOf: presenter do: [ :window |
+			self openLayersOf: presenter.
+			controls := presenter layersPresenter zoomControls.
+			base := self layersFontSizeOf: presenter.
+			(controls instVarNamed: #inButton) click.
+			self waitUpTo: 300 until: [ false ].
+			self
+				assert: presenter layersPresenter codePanel zoomPercent
+				equals: 110.
+			self
+				assert: (self layersFontSizeOf: presenter)
+				equals: (base * 11 / 10) rounded.
+			(controls instVarNamed: #labelButton) click.
+			self waitUpTo: 300 until: [ false ].
+			self assert: (self layersFontSizeOf: presenter) equals: base ]
+]
+
+{ #category : 'tests - zoom and line numbers' }
+MMCCoveragePresenterLayersTextTest >> testZoomKeepsTheFlameBoxesAlignedOnTheirParagraphLines [
+	"Each box stays on its paragraph lines (within its designed 10 % inset) at 100, 150, 60 and 100 %, and back at 100 % the offset between the box and the line top is the one of the start."
+
+	| presenter before after |
+	presenter := self newPresenter.
+	presenter showFile: (self fileNamed: 'B.java' of: presenter).
+	self withOpenWindowOf: presenter do: [ :window |
+			self openLayersOf: presenter.
+			before := nil.
+			{ 100. 150. 60. 100 } do: [ :percent |
+					self zoomLayersOf: presenter to: percent.
+					#( 'ClassB' 'methodB' ) do: [ :name |
+							self
+								assertFrameOf: name
+								isOnItsParagraphLinesWithinTheDesignedInsetIn: presenter ].
+					before ifNil: [
+						before := self topOffsetOfFrameNamed: 'methodB' in: presenter ].
+					after := self topOffsetOfFrameNamed: 'methodB' in: presenter ].
+			self assert: after closeTo: before precision: 1 ]
+]
+
+{ #category : 'tests - zoom and line numbers' }
+MMCCoveragePresenterLayersTextTest >> testZoomKeepsTheFramesAlignedOnTheTintsAfterScrolling [
+
+	| presenter pane rows names |
+	names := #( 'ClassB' 'methodB' ).
+	presenter := self newPresenter.
+	presenter showFile: (self fileNamed: 'B.java' of: presenter).
+	self withOpenWindowOf: presenter do: [ :window |
+			self openLayersOf: presenter.
+			pane := presenter layersPresenter sourceWidget scrollPane.
+			{ 150. 60. 100 } do: [ :percent |
+					self zoomLayersOf: presenter to: percent.
+					rows := self alignmentRowsOf: presenter named: names.
+					self assert: rows size equals: names size.
+					rows do: [ :row |
+							self assert: row third notNil.
+							self assert: row second closeTo: row third precision: 1 ] ].
+			self zoomLayersOf: presenter to: 150.
+			self assertScrollbarFollowsThePaneOf: presenter.
+			pane scrollBy: 0 @ 40 negated.
+			self waitUpTo: 300 until: [ false ].
+			self assertScrollbarFollowsThePaneOf: presenter.
+			self
+				assertFrameOf: 'methodB'
+				isOnItsParagraphLinesWithinTheDesignedInsetIn: presenter ]
+]
+
+{ #category : 'tests - zoom and line numbers' }
+MMCCoveragePresenterLayersTextTest >> testZoomingTheLayersTextChangesItsFontSize [
+
+	| presenter base |
+	presenter := self newPresenter.
+	presenter showFile: (self fileNamed: 'B.java' of: presenter).
+	self withOpenWindowOf: presenter do: [ :window |
+			self openLayersOf: presenter.
+			base := self layersFontSizeOf: presenter.
+			self zoomLayersOf: presenter to: 150.
+			self
+				assert: (self layersFontSizeOf: presenter)
+				equals: (base * 3 / 2) rounded.
+			self zoomLayersOf: presenter to: 100.
+			self assert: (self layersFontSizeOf: presenter) equals: base ]
+]
+
 { #category : 'helpers' }
 MMCCoveragePresenterLayersTextTest >> tintMorphsOf: aPresenter [
 
@@ -2334,6 +2612,20 @@ MMCCoveragePresenterLayersTextTest >> tintOverlayOf: aPresenter [
 MMCCoveragePresenterLayersTextTest >> tintPlanOf: aPresenter [
 
 	^ aPresenter layersPresenter instVarNamed: 'tintPlan'
+]
+
+{ #category : 'helpers - zoom' }
+MMCCoveragePresenterLayersTextTest >> topOffsetOfFrameNamed: aName in: aPresenter [
+	"Distance between the top of the box of the frame of aName and the top (in the world) of the paragraph line of its first character: 0 when the frame is aligned on its line."
+
+	| textArea frame line |
+	textArea := aPresenter layersPresenter sourceWidget textArea.
+	frame := self frameOfEntityNamed: aName in: aPresenter.
+	line := textArea paragraph lines detect: [ :each |
+			        each first <= frame interval first and: [
+				        frame interval first <= each last ] ].
+	^ (aPresenter layersPresenter flameRuler boundsOf: frame) top
+	  - (line top + textArea boundsInWorld top)
 ]
 
 { #category : 'helpers' }
@@ -2405,4 +2697,12 @@ MMCCoveragePresenterLayersTextTest >> writeText: aString to: aRelativeName [
 	ref ensureDelete.
 	ref binaryWriteStreamDo: [ :stream |
 		stream nextPutAll: aString utf8Encoded ]
+]
+
+{ #category : 'helpers - zoom' }
+MMCCoveragePresenterLayersTextTest >> zoomLayersOf: aPresenter to: aPercent [
+	"Zoom the code panel of the Layers tab and let Morphic lay the text out."
+
+	aPresenter layersPresenter codePanel zoomPercent: aPercent.
+	self waitUpTo: 300 until: [ false ]
 ]

@@ -35,38 +35,29 @@ Set root folder: the button setRootFolderButton (""Set root folder"", with an el
 Class {
 	#name : 'MMCCoveragePresenter',
 	#superclass : 'SpPresenter',
+	#traits : 'MMCTThemed + MMCTTitledPanels',
+	#classTraits : 'MMCTThemed classTrait + MMCTTitledPanels classTrait',
 	#instVars : [
 		'fileCoverage',
 		'plan',
 		'palette',
-		'theme',
 		'uncoveredRegions',
-		'decorators',
-		'textPresenter',
 		'uncoveredListPresenter',
 		'detailsPresenter',
 		'summaryPresenter',
-		'themeIsForced',
 		'model',
 		'navigator',
-		'treePresenter',
-		'wholeModelTogglePresenter',
 		'treeFilter',
 		'isUpdatingToggle',
 		'isSynchronizing',
-		'treeStatusPresenter',
-		'treeStatusText',
 		'inspectAction',
 		'modelFiles',
 		'currentFile',
-		'fileListPresenter',
-		'fileFilterPresenter',
 		'previousFileButton',
 		'nextFileButton',
 		'nextUncoveredFileButton',
 		'computeAllButton',
 		'filesSummaryPresenter',
-		'isUpdatingFileList',
 		'openFileAction',
 		'setRootFolderButton',
 		'rootFolderChooser',
@@ -83,7 +74,11 @@ Class {
 		'layersPresenter',
 		'notebookPresenter',
 		'layersKey',
-		'openBrowserAction'
+		'openBrowserAction',
+		'navigationPresenter',
+		'codePanel',
+		'fileTreePresenter',
+		'fileFilterBar'
 	],
 	#category : 'MooseModelCoverage-V2',
 	#package : 'MooseModelCoverage-V2'
@@ -589,36 +584,6 @@ MMCCoveragePresenter class >> writeExampleFile: anAssociation in: aFolder [
 		stream nextPutAll: anAssociation value utf8Encoded ]
 ]
 
-{ #category : 'synchronisation' }
-MMCCoveragePresenter >> alignFileTreeWidgetOn: aNode [
-	"Make the row selected in the FastTable of the file tree the row of aNode (see #alignTreeWidgetOn:). Does nothing without widget or when aNode has no row."
-
-	| table source row |
-	aNode ifNil: [ ^ self ].
-	fileListPresenter hasAdapter ifFalse: [ ^ self ].
-	table := fileListPresenter adapter widget.
-	source := table dataSource.
-	row := (1 to: source numberOfRows)
-		       detect: [ :each | (source elementAt: each) data == aNode ]
-		       ifNone: [ ^ self ].
-	table selectedIndex = row ifFalse: [ table selectIndex: row ]
-]
-
-{ #category : 'synchronisation' }
-MMCCoveragePresenter >> alignTreeWidgetOn: anEntity [
-	"Make the row selected in the FastTable widget the row of anEntity. After a file switch triggered by a real click, FastTable reapplies its OLD row index on the rebuilt tree, so the visible selection (and the Spec selection that follows it) is another entity. Does nothing without widget or when anEntity has no row."
-
-	| table source row |
-	anEntity ifNil: [ ^ self ].
-	treePresenter hasAdapter ifFalse: [ ^ self ].
-	table := treePresenter adapter widget.
-	source := table dataSource.
-	row := (1 to: source numberOfRows)
-		       detect: [ :each | (source elementAt: each) data == anEntity ]
-		       ifNone: [ ^ self ].
-	table selectedIndex = row ifFalse: [ table selectIndex: row ]
-]
-
 { #category : 'tree' }
 MMCCoveragePresenter >> anchorFileOf: anEntity [
 	"Answer the canonical file of the file anchor of anEntity (resolved against the rootFolder of the model), nil when it has no file anchor or no file name."
@@ -638,7 +603,7 @@ MMCCoveragePresenter >> applyColorScheme: aColorScheme [
 
 	(isApplyingColorScheme == true or: [ aColorScheme ~~ colorScheme ])
 		ifTrue: [ ^ self ].
-	(fileCoverage isNil or: [ textPresenter isNil ]) ifTrue: [ ^ self ].
+	(fileCoverage isNil or: [ codePanel isNil ]) ifTrue: [ ^ self ].
 	isApplyingColorScheme := true.
 	self invalidateLayers.
 	[
@@ -651,28 +616,6 @@ MMCCoveragePresenter >> applyColorScheme: aColorScheme [
 					self buildPalette.
 					self refreshHighlights ] ] ensure: [
 		isApplyingColorScheme := false ]
-]
-
-{ #category : 'updating' }
-MMCCoveragePresenter >> applyDecorators [
-	"Put the decorators on the text widget. Without a widget nothing is done: they are put when the widget is built (a deferred action would pile up on each refresh)."
-
-	textPresenter hasAdapter ifFalse: [ ^ self ].
-	decorators do: [ :each |
-		textPresenter addTextSegmentDecoration: each ]
-]
-
-{ #category : 'updating' }
-MMCCoveragePresenter >> applyTheme: aSymbol [
-	"Use the theme aSymbol (#dark or #light): rebuild the palette and the decorations (and the layered view, see #invalidateLayers). Raise an Error mentioning the theme, and change nothing, when aSymbol is unknown."
-
-	self validateTheme: aSymbol.
-	themeIsForced := true.
-	aSymbol = theme ifTrue: [ ^ self ].
-	theme := aSymbol.
-	self invalidateLayers.
-	self buildPalette.
-	self refreshHighlights
 ]
 
 { #category : 'colors' }
@@ -689,25 +632,27 @@ MMCCoveragePresenter >> buildColorsButton [
 
 { #category : 'updating' }
 MMCCoveragePresenter >> buildDecorators [
-	"One opaque decorator per segment of the plan. The plan interval is inclusive (1-based) but the end of a Rubric text segment is exclusive: the decorator interval is first to: last + 1 (a one-character segment would otherwise be empty). While an entity is selected in the tree, the segments not belonging to it get the translucent alpha dimmedAlpha (dimmed colors are memoized per color, by equality, for this build)."
+	"One highlight per segment of the plan, in the code panel. The plan interval is inclusive (1-based) but the end of a Rubric text segment is exclusive: the decorator interval is first to: last + 1 (a one-character segment would otherwise be empty). While an entity is selected in the tree, ALL the highlights (its own too: the fill is no longer the selection cue) get the translucent alpha dimmedAlpha (dimmed colors are memoized per color, by equality, for this build) and the selected entity is shown by an outline (see #outlineIntervalsOf:) drawn by the code panel; without selected entity the outline is cleared."
 
 	| dimmed |
 	emphasizedEntity := self emphasizedEntityToApply.
 	dimmed := Dictionary new.
-	decorators := OrderedCollection new.
+	codePanel forgetHighlights.
 	plan segments do: [ :segment |
 			| color |
 			color := palette colorForSegment: segment.
-			(emphasizedEntity notNil and: [
-				 segment isUncovered or: [
-					 segment region entity ~~ emphasizedEntity ] ]) ifTrue: [
+			emphasizedEntity notNil ifTrue: [
 					color := dimmed
 						         at: color
 						         ifAbsentPut: [ color alpha: self dimmedAlpha ] ].
-			decorators add: (SpTextPresenterDecorator forHighlight
-					 highlightColor: color;
-					 interval: (segment interval first to: segment interval last + 1);
-					 yourself) ]
+			codePanel
+				addHighlightFrom: segment interval first
+				endIndex: segment interval last + 1
+				color: color ].
+	emphasizedEntity ifNil: [ codePanel clearOutline ] ifNotNil: [
+			codePanel
+				outlineIntervals: (self outlineIntervalsOf: emphasizedEntity)
+				color: palette outlineColor ]
 ]
 
 { #category : 'updating' }
@@ -722,19 +667,20 @@ MMCCoveragePresenter >> buildDerivedState [
 
 { #category : 'initialization' }
 MMCCoveragePresenter >> buildFileWidgets [
-	"Create the file selector widgets (filter, file tree, buttons, global summary) and the root folder button. Without inventory they are disabled."
+	"Create the file selector widgets (filter bar, file tree, buttons, global summary) and the root folder button. Without inventory they are disabled."
 
-	isUpdatingFileList := false.
-	fileFilterPresenter := self newTextInput.
-	fileFilterPresenter placeholder: 'Filter files'.
-	fileListPresenter := self instantiate: SpTreeTablePresenter.
-	fileListPresenter
-		addColumn: (SpStringTableColumn new
-				 title: 'File';
-				 evaluated: [ :each | self fileNodeLabelFor: each ];
-				 yourself);
-		children: [ :each | each children ].
-	fileListPresenter hideColumnHeaders.
+	fileFilterBar := self instantiate: MMCFileFilterBarPresenter.
+	fileTreePresenter := self instantiate: MMCFileTreePresenter.
+	fileTreePresenter configureTree: [ :tree |
+		tree
+			addColumn: (SpStringTableColumn new
+					 title: 'File';
+					 evaluated: [ :each | self fileNodeLabelFor: each ];
+					 yourself);
+			hideColumnHeaders ].
+	fileTreePresenter
+		intendedNodeBlock: [ self fileNodeOf: currentFile ];
+		realignmentCondition: [ self isSynchronizing not ].
 	previousFileButton := self newButton.
 	previousFileButton
 		label: 'Previous';
@@ -775,14 +721,15 @@ MMCCoveragePresenter >> buildNavigator [
 
 { #category : 'layers' }
 MMCCoveragePresenter >> buildNotebook [
-	"The source panel is a notebook: the flat text (the same textPresenter) and the layers drawn on the source text (gutter of bars, depth tints and summary table). The pages are built when first selected."
+	"The source panel is a notebook: the flat text (the same code panel) and the layers drawn on the source text (gutter of bars, depth tints and summary table). The pages are built when first selected."
 
 	layersPresenter := self instantiate: MMCLayersPresenter.
 	layersPresenter onSelect: [ :entity | self layerClicked: entity ].
+	layersPresenter onBackgroundClicked: [ self clearEntitySelection ].
 	layersPresenter onOpenInBrowser: [ self openLayersInBrowser ].
 	layersPresenter openEnabled: self canExportLayers.
 	notebookPresenter := self newNotebook.
-	notebookPresenter addPageTitle: 'Flat' provider: [ textPresenter ].
+	notebookPresenter addPageTitle: 'Flat' provider: [ codePanel ].
 	notebookPresenter
 		addPageTitle: 'Layers'
 		provider: [ layersPresenter ].
@@ -810,29 +757,19 @@ MMCCoveragePresenter >> buildRootFolderButton [
 		action: [ self chooseRootFolder ]
 ]
 
-{ #category : 'initialization' }
+{ #category : 'tree' }
 MMCCoveragePresenter >> buildTreePresenter [
-	"Create the tree table of the Moose model (the roots are set by #refreshTree), its check box and its status label. Two columns: the text (label and color) then the warning icon, at the right of the name, of the entities without SourceAnchor. The context menu is a block: a fresh menu is built at each popup."
+	"Create the reusable navigation of the Moose model (tree, check box and status label, see MMCModelNavigationPresenter) and wire what is specific to this presenter: the uncovered color, the inspect action, the extra item of the context menu and what follows a realignment of the selection. The status label is placed by #treeColumnLayout and the check box by #wholeModelLineLayout (not by the component). The roots are set by #refreshTree."
 
-	treePresenter := self instantiate: SpTreeTablePresenter.
-	treePresenter
-		addColumn: (SpStringTableColumn new
-				 title: 'Entity';
-				 evaluated: [ :each | self treeLabelFor: each ];
-				 displayColor: [ :each | self treeColorFor: each ];
-				 yourself);
-		addColumn: (SpImageTableColumn new
-				 title: '';
-				 evaluated: [ :each | self warningIconFor: each ];
-				 width: 20;
-				 yourself);
-		children: [ :each | navigator childrenOf: each ];
-		contextMenu: [ self treeContextMenu ].
-	treePresenter hideColumnHeaders.
-	wholeModelTogglePresenter := self newCheckBox.
-	wholeModelTogglePresenter label: 'Whole model'.
-	treeStatusPresenter := self newLabel.
-	treeStatusText := ''
+	navigationPresenter := self instantiate: MMCModelNavigationPresenter.
+	navigationPresenter
+		showsStatus: false;
+		uncoveredColorBlock: [ self uncoveredTreeColor ];
+		inspectAction: [ :entity | self inspectAction value: entity ];
+		extraMenuItemsBlock: [ :entity | self treeExtraMenuItemsFor: entity ];
+		realignWrapper: [ :realign |
+				self synchronizingDo: realign.
+				self refreshEmphasis ]
 ]
 
 { #category : 'layers' }
@@ -850,13 +787,22 @@ MMCCoveragePresenter >> chooseRootFolder [
 		self setRootFolder: folder ]
 ]
 
-{ #category : 'updating' }
-MMCCoveragePresenter >> clearDecorators [
-	"Remove the decorations from the text widget and forget the decorators. Must be done before changing the text (quadratic and very slow otherwise)."
+{ #category : 'layers' }
+MMCCoveragePresenter >> clearEntitySelection [
+	"Back to the no-selection state (the empty area of the flame was clicked): clear the tree selection without echo, show the details of nothing and re-apply the emphasis (nothing put forward, default alphas, flame and outline cleared). Nothing happens when nothing is selected."
 
-	textPresenter hasAdapter ifTrue: [
-		textPresenter removeAllTextSegmentDecorations ].
-	decorators := OrderedCollection new
+	self selectedEntityInTree ifNil: [ ^ self ].
+	self synchronizingDo: [
+			self selectEntityInTree: nil.
+			detailsPresenter text: (self detailsTextFor: nil) ].
+	self refreshEmphasis
+]
+
+{ #category : 'accessing' }
+MMCCoveragePresenter >> codePanel [
+	"The reusable code pane showing the text and its highlights."
+
+	^ codePanel
 ]
 
 { #category : 'color scheme' }
@@ -943,30 +889,28 @@ MMCCoveragePresenter >> computeAllFiles [
 MMCCoveragePresenter >> connectPresenters [
 	"Wire the events: the decorations when the text widget is built, the cursor when the window is displayed, the tree selection (once), the table selection, the whole model check box, the file tree and the file filter."
 
-	textPresenter whenBuiltDo: [ self textWidgetBuilt ].
-	notebookPresenter whenSelectedPageChangedDo: [ :page | self refreshLayers ].
+	codePanel whenWidgetBuiltDo: [ self textWidgetBuilt ].
+	notebookPresenter whenSelectedPageChangedDo: [ :page |
+		self refreshLayers ].
 	self whenDisplayDo: [
-		self subscribeToCursor.
-		self expandFileTree ].
-	treePresenter whenSelectionChangedDo: [ :selection |
+			self subscribeToCursor.
+			self expandFileTree ].
+	self treePresenter whenSelectionChangedDo: [ :selection |
 		self treeSelectionChangedTo: selection selectedItem ].
 	uncoveredListPresenter whenSelectionChangedDo: [ :selection |
 		self selectUncoveredRegion: selection selectedItem ].
-	wholeModelTogglePresenter whenChangedDo: [ :state |
+	self wholeModelTogglePresenter whenChangedDo: [ :state |
 		self toggleChanged: state ].
-	fileListPresenter whenSelectionChangedDo: [ :selection |
-			self fileListSelectionChangedTo:
-				(selection selectedItem ifNotNil: [ :node | node file ]) ].
-	fileFilterPresenter whenTextChangedDo: [ :text |
-		self fileFilterChanged ]
+	fileTreePresenter onSelect: [ :node |
+		self fileListSelectionChangedTo: node file ].
+	fileFilterBar onChange: [ self fileFilterChanged ]
 ]
 
 { #category : 'text menu' }
 MMCCoveragePresenter >> copyTextSelection [
 	"Copy the selection of the text widget to the clipboard; nothing without widget."
 
-	textPresenter hasAdapter ifFalse: [ ^ self ].
-	textPresenter adapter widget textArea editor copySelection
+	codePanel copySelection
 ]
 
 { #category : 'files' }
@@ -1014,11 +958,11 @@ MMCCoveragePresenter >> cursorPositionIn: aTextArea [
 		  max: 1
 ]
 
-{ #category : 'accessing' }
+{ #category : 'updating' }
 MMCCoveragePresenter >> decorators [
 	"Answer a copy of the text decorators of the plan segments (one per segment, in order)."
 
-	^ decorators copy
+	^ codePanel decorators copy
 ]
 
 { #category : 'colors' }
@@ -1074,22 +1018,9 @@ MMCCoveragePresenter >> defaultRootFolderChooser [
 
 { #category : 'synchronisation' }
 MMCCoveragePresenter >> deferFileTreeRealignment [
-	"The roots of the file tree are rebuilt during a click on it, and FastTable then reapplies its old row index. Realign the selection on the current file when the event is over (see #deferTreeRealignmentOn:)."
+	"The roots of the file tree are rebuilt during a click on it, and FastTable then reapplies its old row index: realign the selection on the current file when the event is over (see MMCFileTreePresenter>>deferRealignment)."
 
-	fileListPresenter hasAdapter ifFalse: [ ^ self ].
-	self application defer: [
-		self isSynchronizing ifFalse: [ self realignFileTreeSelection ] ]
-]
-
-{ #category : 'synchronisation' }
-MMCCoveragePresenter >> deferTreeRealignmentOn: anEntity [
-	"A real click selects the row, our callback rebuilds the tree, and FastTable then reapplies its old row index. Realign the selection when the event is over, as a deferred UI message of the application (next Morphic cycle, no delay)."
-
-	anEntity ifNil: [ ^ self ].
-	treePresenter hasAdapter ifFalse: [ ^ self ].
-	self application defer: [
-		self isSynchronizing ifFalse: [
-			self realignTreeSelectionOn: anEntity ] ]
+	fileTreePresenter deferRealignment
 ]
 
 { #category : 'accessing' }
@@ -1143,21 +1074,6 @@ MMCCoveragePresenter >> detailsTextFor: anEntityOrNil [
 ]
 
 { #category : 'updating' }
-MMCCoveragePresenter >> detectedThemeFor: aBackgroundColor [
-	"Answer #dark or #light for aBackgroundColor (see MMCColorPalette class>>themeForBackground:). When it is nil or transparent (alpha = 0), use the background of the current Pharo theme; if that is not usable either, keep the current theme (#dark by default)."
-
-	| color |
-	color := aBackgroundColor.
-	(color isNil or: [ color alpha = 0 ]) ifTrue: [
-			color := [ Smalltalk ui theme backgroundColor ]
-				         on: Error
-				         do: [ nil ] ].
-	(color isNil or: [ color alpha = 0 ]) ifTrue: [
-		^ theme ifNil: [ #dark ] ].
-	^ MMCColorPalette themeForBackground: color
-]
-
-{ #category : 'updating' }
 MMCCoveragePresenter >> dimmedAlpha [
 	"Alpha given to the highlights of the entities other than the selected one while an entity is selected (the selected one keeps the alpha of its color). Lower is more transparent. Change it here."
 
@@ -1169,7 +1085,7 @@ MMCCoveragePresenter >> emphasizedEntityToApply [
 	"Answer the entity to put forward in the text: the selected one of the tree when it has at least one segment in the plan of the current file, else nil (nothing is dimmed)."
 
 	| selected |
-	treePresenter ifNil: [ ^ nil ].
+	self treePresenter ifNil: [ ^ nil ].
 	selected := self selectedEntityInTree.
 	selected ifNil: [ ^ nil ].
 	^ (plan segments anySatisfy: [ :segment |
@@ -1211,16 +1127,9 @@ MMCCoveragePresenter >> existingFolderFrom: anObject [
 
 { #category : 'files' }
 MMCCoveragePresenter >> expandFileTree [
-	"Unfold every folder of the file tree once it is displayed (the expansion is ignored without widget) and keep the current file selected. The selection is cleared during the expansion: FastTable updates the selection at each expanded item, which is superlinear with a selected leaf."
+	"Unfold every folder of the file tree once it is displayed (the expansion is ignored without widget) and keep the current file selected (see MMCFileTreePresenter>>expandAll)."
 
-	fileListPresenter hasAdapter ifFalse: [ ^ self ].
-	self synchronizingDo: [
-			isUpdatingFileList := true.
-			[
-				fileListPresenter unselectAll.
-				fileListPresenter expandAll ] ensure: [
-				isUpdatingFileList := false ] ].
-	self realignFileTreeSelection
+	self synchronizingDo: [ fileTreePresenter expandAll ]
 ]
 
 { #category : 'layers' }
@@ -1260,17 +1169,24 @@ MMCCoveragePresenter >> fileCoverageInfoFor: aFile [
 ]
 
 { #category : 'files' }
+MMCCoveragePresenter >> fileFilterBar [
+
+	^ fileFilterBar
+]
+
+{ #category : 'files' }
 MMCCoveragePresenter >> fileFilterChanged [
 	"The filter text changed: refresh the list, the current file does not change."
 
-	isUpdatingFileList == true ifTrue: [ ^ self ].
+	fileTreePresenter isUpdating ifTrue: [ ^ self ].
 	self refreshFileList
 ]
 
 { #category : 'files' }
 MMCCoveragePresenter >> fileFilterPresenter [
+	"The text input of the filter bar."
 
-	^ fileFilterPresenter
+	^ fileFilterBar namePresenter
 ]
 
 { #category : 'files' }
@@ -1283,15 +1199,16 @@ MMCCoveragePresenter >> fileLabelFor: aFile [
 
 { #category : 'files' }
 MMCCoveragePresenter >> fileListPresenter [
+	"The tree table of the file tree component."
 
-	^ fileListPresenter
+	^ fileTreePresenter treePresenter
 ]
 
 { #category : 'files' }
 MMCCoveragePresenter >> fileListSelectionChangedTo: aFileOrNil [
 	"The user selected a file in the list: show it. Ignored while the list is refreshed or when nothing is selected."
 
-	(isUpdatingFileList == true or: [ aFileOrNil isNil ]) ifTrue: [
+	(fileTreePresenter isUpdating or: [ aFileOrNil isNil ]) ifTrue: [
 		^ self ].
 	self showFile: aFileOrNil
 ]
@@ -1316,8 +1233,8 @@ MMCCoveragePresenter >> fileSelectorLayout [
 	"Filter (height scaled by the font), titled file list (height: 150 for the list plus the title strip, scaled by the font), two compact rows of buttons and the global summary."
 
 	^ SpBoxLayout newTopToBottom
-		  add: fileFilterPresenter height: (MMCFontMetrics scaled: 24);
-		  add: (self titled: 'Files' around: fileListPresenter)
+		  add: fileFilterBar height: (MMCFontMetrics scaled: 24);
+		  add: (self titled: 'Files' around: fileTreePresenter)
 		  height: (MMCFontMetrics scaled: 172);
 		  add: (SpBoxLayout newLeftToRight
 				   add: previousFileButton;
@@ -1348,6 +1265,12 @@ MMCCoveragePresenter >> fileToSwitchFor: anEntityOrNil [
 		  ifNone: [ nil ]
 ]
 
+{ #category : 'files' }
+MMCCoveragePresenter >> fileTreePresenter [
+
+	^ fileTreePresenter
+]
+
 { #category : 'file list' }
 MMCCoveragePresenter >> fileTreeRootsOf: aCollectionOfFiles [
 	"Answer the roots of the file tree of aCollectionOfFiles, with compact folders when #compactFolders."
@@ -1369,11 +1292,11 @@ MMCCoveragePresenter >> filesSummaryPresenter [
 
 { #category : 'initialization' }
 MMCCoveragePresenter >> fillWidgets [
-	"Show the current coverage in the widgets (the decorations are not touched). The summary is kept in the one-line label (summaryPresenter) and shown, wrapped at spaces, in summaryDisplayPresenter."
+	"Show the current coverage in the widgets (the highlights are not touched). The summary is kept in the one-line label (summaryPresenter) and shown, wrapped at spaces, in summaryDisplayPresenter."
 
 	| summary |
-	textPresenter text: fileCoverage text.
-	textPresenter selectionInterval: (1 to: 0).
+	codePanel text: fileCoverage text.
+	codePanel selectionInterval: (1 to: 0).
 	uncoveredListPresenter items: uncoveredRegions.
 	summary := self summaryText.
 	summaryPresenter label: summary.
@@ -1415,9 +1338,9 @@ MMCCoveragePresenter >> globalSummaryText [
 
 { #category : 'layers' }
 MMCCoveragePresenter >> heatColorForDepth: aDepth [
-	"From yellow (depth 1) to red (depth 6 and more)."
+	"From yellow (depth 1) to red (depth 6 and more): see MMCFlameRuler class>>heatColorForDepth:."
 
-	^ Color h: 60 - ((aDepth - 1 min: 5) * 12) s: 0.85 v: 0.95
+	^ MMCFlameRuler heatColorForDepth: aDepth
 ]
 
 { #category : 'tree' }
@@ -1453,15 +1376,15 @@ MMCCoveragePresenter >> initialExtent [
 
 { #category : 'initialization' }
 MMCCoveragePresenter >> initializePresenters [
-	"Build the widgets once and fill them with the coverage."
+	"Build the widgets once and fill them with the coverage. The text is the reusable MMCCodePanelPresenter (read-only text, highlights, selection, context menu)."
 
-	theme ifNil: [ theme := #dark ].
+	self initializeTheme.
 	treeFilter := #covered.
 	isUpdatingToggle := false.
-	textPresenter := self newText.
-	textPresenter beNotEditable.
-	textPresenter contextMenu: [
-		self textContextMenuAt: self mouseTextPosition ].
+	codePanel := self instantiate: MMCCodePanelPresenter.
+	codePanel entityAtPositionBlock: [ :position |
+		self entityAtTextPosition: position ].
+	codePanel inspectBlock: [ :entity | self inspectAction value: entity ].
 	uncoveredListPresenter := self instantiate: SpListPresenter.
 	uncoveredListPresenter display: [ :region |
 		self labelForUncoveredRegion: region ].
@@ -1471,7 +1394,6 @@ MMCCoveragePresenter >> initializePresenters [
 	summaryDisplayPresenter := self newText.
 	summaryDisplayPresenter beNotEditable.
 	summaryDisplayPresenter beWrapWord.
-	decorators := OrderedCollection new.
 	self buildTreePresenter.
 	self buildNavigator.
 	self refreshTree.
@@ -1507,12 +1429,9 @@ MMCCoveragePresenter >> inspectAction: aBlock [
 
 { #category : 'tree' }
 MMCCoveragePresenter >> inspectTreeEntity [
-	"Inspect the entity selected in the tree with the inspect action; do nothing without selection. Selections and synchronization state are untouched."
+	"Inspect the entity selected in the tree with the inspect action; do nothing without selection."
 
-	| entity |
-	entity := self selectedEntityInTree.
-	entity ifNil: [ ^ self ].
-	self inspectAction value: entity
+	navigationPresenter inspectSelectedEntity
 ]
 
 { #category : 'layers' }
@@ -1618,7 +1537,7 @@ MMCCoveragePresenter >> layerTintColorFor: aTint [
 { #category : 'layers' }
 MMCCoveragePresenter >> layerTypeNameOf: anEntity [
 
-	^ anEntity ifNotNil: [ MMCTypeName ofClass: anEntity class ]
+	^ MMCFlameRuler typeNameBlock value: anEntity
 ]
 
 { #category : 'layers' }
@@ -1733,11 +1652,9 @@ MMCCoveragePresenter >> modelName [
 
 { #category : 'text menu' }
 MMCCoveragePresenter >> mouseTextPosition [
-	"Answer the text position under the mouse (nil when none, see textPositionAtGlobalPoint:). Rubric builds the context menu on the mouse down of the right click, so the hand is still on the clicked point."
+	"The text position under the mouse (see MMCCodePanelPresenter>>mouseTextPosition)."
 
-	textPresenter hasAdapter ifFalse: [ ^ nil ].
-	^ self textPositionAtGlobalPoint:
-		  textPresenter adapter widget textArea currentHand position
+	^ codePanel mouseTextPosition
 ]
 
 { #category : 'details' }
@@ -1787,6 +1704,13 @@ MMCCoveragePresenter >> nativeRevealCommandFor: aFileReference platform: aPlatfo
 			quoted := self windowsQuoted: path.
 			^ quoted ifNotNil: [ 'explorer /select,' , quoted ] ].
 	^ nil
+]
+
+{ #category : 'tree' }
+MMCCoveragePresenter >> navigationPresenter [
+	"Answer the reusable navigation component displaying the entity tree."
+
+	^ navigationPresenter
 ]
 
 { #category : 'accessing' }
@@ -1938,6 +1862,19 @@ MMCCoveragePresenter >> openSourceFileOfTreeEntity [
 	self openFileAction value: file
 ]
 
+{ #category : 'updating' }
+MMCCoveragePresenter >> outlineIntervalsOf: anEntity [
+	"The inclusive character intervals {first. last} of the covered segments of anEntity in the plan of the current file (all its regions), sorted and with the adjacent ones merged; empty without entity or plan."
+
+	plan ifNil: [ ^ #(  ) ].
+	^ MMCCodePanelPresenter
+		  normalizeOutlineIntervals: ((plan segments select: [ :segment |
+				    segment isUncovered not and: [
+					    segment region entity == anEntity ] ]) collect: [ :segment |
+				   segment interval ])
+		  textSize: nil
+]
+
 { #category : 'accessing' }
 MMCCoveragePresenter >> palette [
 
@@ -2052,25 +1989,7 @@ MMCCoveragePresenter >> raiseColorSettingsWindow [
 MMCCoveragePresenter >> realignFileTreeSelection [
 	"Select the leaf of the current file again in the file tree and align the FastTable row on it, without echo."
 
-	| node |
-	node := self fileNodeOf: currentFile.
-	node ifNil: [ ^ self ].
-	self synchronizingDo: [
-			isUpdatingFileList := true.
-			[
-				fileListPresenter selectPathByItems: node pathFromRoot.
-				self alignFileTreeWidgetOn: node ] ensure: [
-				isUpdatingFileList := false ] ]
-]
-
-{ #category : 'synchronisation' }
-MMCCoveragePresenter >> realignTreeSelectionOn: anEntity [
-	"Select anEntity again in the tree and align the FastTable row on it, without echo, then put it forward (the selection was not yet right when the file switched). Used once the click event is over (see deferTreeRealignmentOn:)."
-
-	self synchronizingDo: [
-			self selectPathOf: anEntity.
-			self alignTreeWidgetOn: anEntity ].
-	self refreshEmphasis
+	self synchronizingDo: [ fileTreePresenter realign ]
 ]
 
 { #category : 'layers' }
@@ -2086,19 +2005,13 @@ MMCCoveragePresenter >> rebuildLayers [
 				colors: nil
 				underlines: nil.
 			^ self ].
-	geometry := MMCLayerGeometry
-		            for: fileCoverage
-		            lineHeight: MMCFontMetrics lineHeight
-		            bandWidth: (MMCFontMetrics scaled: 28).
-	geometry
-		fitHeight: layersPresenter viewportHeight;
-		colorBlock: [ :region :row |
-				palette
-					colorForType: (self layerTypeNameOf: region entity)
-					depth: row - 1 ];
-		heatColorBlock: [ :depth | self heatColorForDepth: depth ].
-	layersPresenter typeNameBlock: [ :entity |
-		self layerTypeNameOf: entity ].
+	geometry := MMCFlameRuler
+		            configureGeometry: (MMCLayerGeometry
+				             for: fileCoverage
+				             lineHeight: MMCFontMetrics lineHeight
+				             bandWidth: (MMCFontMetrics scaled: 28))
+		            fitHeight: layersPresenter viewportHeight
+		            palette: palette.
 	layersPresenter showGeometry: geometry.
 	colors := Dictionary new.
 	layersPresenter
@@ -2142,8 +2055,8 @@ MMCCoveragePresenter >> refreshFileButtons [
 	| index hasFiles |
 	hasFiles := modelFiles notNil.
 	index := self currentFileIndex.
-	fileFilterPresenter enabled: hasFiles.
-	fileListPresenter enabled: hasFiles.
+	fileFilterBar namePresenter enabled: hasFiles.
+	fileTreePresenter treePresenter enabled: hasFiles.
 	nextUncoveredFileButton enabled: hasFiles.
 	computeAllButton enabled: hasFiles.
 	previousFileButton enabled: index > 1.
@@ -2156,14 +2069,14 @@ MMCCoveragePresenter >> refreshFileLabels [
 	"Bring the file selector up to date after a change that leaves the structure of the tree as it is (a coverage computed): the labels are evaluated again and the selection follows the current file, but the roots are not rebuilt, so the scroll position of the tree is kept. The summary is shown again (its total coverage may have changed). When the selection has to move (navigation), the tree is scrolled only if the current file is not fully visible."
 
 	| node |
-	fileListPresenter hasAdapter ifTrue: [
-		fileListPresenter adapter widget refresh ].
+	self fileListPresenter hasAdapter ifTrue: [
+		self fileListPresenter adapter widget refresh ].
 	node := self fileNodeOf: currentFile.
-	(node notNil and: [ fileListPresenter selection selectedItem ~~ node ])
+	(node notNil and: [ fileTreePresenter selectedNode ~~ node ])
 		ifTrue: [
 				self realignFileTreeSelection.
-				fileListPresenter hasAdapter ifTrue: [
-					fileListPresenter adapter widget ensureVisibleFirstSelection ] ].
+				self fileListPresenter hasAdapter ifTrue: [
+					self fileListPresenter adapter widget ensureVisibleFirstSelection ] ].
 	self refreshFilesSummary.
 	self refreshSummary.
 	self refreshFileButtons.
@@ -2179,16 +2092,8 @@ MMCCoveragePresenter >> refreshFileList [
 	| roots node |
 	roots := self fileTreeRootsOf: self visibleFiles.
 	self indexFileNodes: roots.
-	isUpdatingFileList := true.
-	[
-		fileListPresenter roots: roots.
-		fileListPresenter hasAdapter ifTrue: [ fileListPresenter expandAll ].
-		node := self fileNodeOf: currentFile.
-		(modelFiles notNil and: [ node notNil ])
-			ifTrue: [ fileListPresenter selectPathByItems: node pathFromRoot ]
-			ifFalse: [ fileListPresenter unselectAll ] ] ensure: [
-		isUpdatingFileList := false ].
-	self deferFileTreeRealignment
+	node := modelFiles ifNotNil: [ self fileNodeOf: currentFile ].
+	fileTreePresenter roots: roots selecting: node
 ]
 
 { #category : 'file navigation' }
@@ -2211,11 +2116,11 @@ MMCCoveragePresenter >> refreshFilesSummary [
 
 { #category : 'updating' }
 MMCCoveragePresenter >> refreshHighlights [
-	"Rebuild the decorators from the plan and the palette and put them on the text. Idempotent."
+	"Rebuild the highlights from the plan and the palette and put them on the text. Idempotent."
 
-	self clearDecorators.
+	codePanel clearHighlights.
 	self buildDecorators.
-	self applyDecorators.
+	codePanel applyHighlights.
 	self refreshLayers
 ]
 
@@ -2275,10 +2180,9 @@ MMCCoveragePresenter >> refreshSummary [
 
 { #category : 'tree' }
 MMCCoveragePresenter >> refreshTree [
-	"Recompute the roots of the tree from the navigator, clear its selection and update the status message and the check box."
+	"Give the navigator to the tree component (roots, cleared selection) and update the status message and the check box."
 
-	treePresenter roots: navigator roots asArray.
-	treePresenter unselectAll.
+	navigationPresenter navigator: navigator.
 	self updateTreeStatus
 ]
 
@@ -2349,13 +2253,11 @@ MMCCoveragePresenter >> rootFolderText [
 		  ifFalse: [ rootFolder pathString ]
 ]
 
-{ #category : 'synchronisation' }
+{ #category : 'tree' }
 MMCCoveragePresenter >> selectEntityInTree: anEntity [
-	"Select anEntity in the tree (and unfold its ancestors when the tree is displayed). Clear the selection when anEntity is nil or not visible with the current filter. When the selection triggered a file switch, the tree was rebuilt and the path used is stale: the selection is done again with the new path."
+	"Select anEntity in the tree (and unfold its ancestors when displayed); clear the selection when it is nil or not visible with the current filter."
 
-	self selectPathOf: anEntity.
-	(anEntity notNil and: [ self selectedEntityInTree ~~ anEntity ])
-		ifTrue: [ self selectPathOf: anEntity ]
+	navigationPresenter selectEntity: anEntity
 ]
 
 { #category : 'layers' }
@@ -2370,44 +2272,19 @@ MMCCoveragePresenter >> selectLayersTab [
 	notebookPresenter selectPageIndex: 2
 ]
 
-{ #category : 'synchronisation' }
-MMCCoveragePresenter >> selectPathOf: anEntity [
-	"Select the path of anEntity in the current tree, clear the selection when it is nil or not visible."
-
-	| path |
-	path := anEntity ifNotNil: [ navigator pathTo: anEntity ].
-	path ifNil: [ ^ treePresenter unselectAll ].
-	treePresenter hasAdapter ifTrue: [
-			1 to: path size - 1 do: [ :each |
-			treePresenter expandPath: (path first: each) ] ].
-	treePresenter selectPath: path
-]
-
 { #category : 'actions' }
 MMCCoveragePresenter >> selectUncoveredRegion: aRegion [
-	"Select the interval of aRegion in the text (the text scrolls to it). Do nothing for nil."
+	"Select the interval of aRegion in the text and scroll to it. Do nothing for nil."
 
 	aRegion ifNil: [ ^ self ].
-	textPresenter selectionInterval: aRegion interval
+	codePanel showInterval: aRegion interval
 ]
 
 { #category : 'tree' }
 MMCCoveragePresenter >> selectedEntityInTree [
-	"Answer the entity selected in the tree, or nil. The selection may be stale while the tree roots are rebuilt (its path no longer exists): nil then."
+	"Answer the entity selected in the tree, or nil (stale selection included)."
 
-	^ [ treePresenter selection selectedItem ]
-		  on: SubscriptOutOfBounds
-		  do: [ :error | nil ]
-]
-
-{ #category : 'cursor' }
-MMCCoveragePresenter >> selectionIntervalIn: aTextArea [
-	"Answer the selected interval of the editor: from the first selected index to the last one (an empty interval n to: n - 1 for a caret)."
-
-	| editor |
-	editor := aTextArea editor.
-	^ (editor markIndex min: editor pointIndex) to:
-	  (editor markIndex max: editor pointIndex) - 1
+	^ navigationPresenter selectedEntity
 ]
 
 { #category : 'files' }
@@ -2416,15 +2293,6 @@ MMCCoveragePresenter >> setFilesBeforeInitialization: aModelFiles current: aFile
 
 	modelFiles := aModelFiles.
 	currentFile := aFile
-]
-
-{ #category : 'initialization' }
-MMCCoveragePresenter >> setInitialTheme: aSymbol [
-	"Force the theme (nil keeps the default one, detected when the window is built). Raise an Error on an unknown theme."
-
-	aSymbol ifNotNil: [ self validateTheme: aSymbol ].
-	theme := aSymbol.
-	themeIsForced := aSymbol notNil
 ]
 
 { #category : 'initialization' }
@@ -2531,19 +2399,12 @@ MMCCoveragePresenter >> subscribeToColorScheme [
 	scheme whenChangedDo: colorSchemeSubscription
 ]
 
-{ #category : 'cursor' }
+{ #category : 'layers' }
 MMCCoveragePresenter >> subscribeToCursor [
-	"Called when the window is displayed: follow the selection of the text area (Rubric announces RubSelectionChanged; the Spec selection hook does not see a mere cursor move) and synchronise the tree and the details with it."
+	"Called when the window is displayed: follow the selection of the text (see MMCCodePanelPresenter>>whenCursorMovedDo:) and synchronise the tree and the details with it."
 
-	| textArea |
-	textPresenter hasAdapter ifFalse: [ ^ self ].
-	textArea := textPresenter adapter widget textArea.
-	textArea announcer unsubscribe: self.
-	textArea announcer
-		when: RubSelectionChanged
-		do: [
-		self textSelectionChangedTo: (self selectionIntervalIn: textArea) ]
-		for: self
+	codePanel whenCursorMovedDo: [ :interval |
+		self textSelectionChangedTo: interval ]
 ]
 
 { #category : 'accessing' }
@@ -2619,16 +2480,16 @@ MMCCoveragePresenter >> summaryText [
 
 { #category : 'files' }
 MMCCoveragePresenter >> switchToFile: aFile selecting: anEntity [
-	"Show aFile, then select the first region of anEntity in the text and the entity in the tree, without echo, and put the entity forward (see refreshEmphasis). The row of the FastTable is realigned once the click event is over (see deferTreeRealignmentOn:)."
+	"Show aFile, then select the first region of anEntity in the text (scrolling to it) and the entity in the tree, without echo, and put the entity forward (see refreshEmphasis). The row of the FastTable is realigned once the click event is over (see deferTreeRealignmentOn:)."
 
 	self synchronizingDo: [
 			self showFile: aFile.
 			self selectEntityInTree: anEntity.
 			(navigator firstRegionOf: anEntity) ifNotNil: [ :region |
-				textPresenter selectionInterval: region interval ].
+				codePanel showInterval: region interval ].
 			detailsPresenter text: (self detailsTextFor: anEntity) ].
 	self refreshEmphasis.
-	self deferTreeRealignmentOn: anEntity
+	navigationPresenter deferTreeRealignmentOn: anEntity
 ]
 
 { #category : 'tree' }
@@ -2637,7 +2498,7 @@ MMCCoveragePresenter >> syncToggleWithFilter [
 
 	isUpdatingToggle == true ifTrue: [ ^ self ].
 	isUpdatingToggle := true.
-	[ wholeModelTogglePresenter state: treeFilter = #all ] ensure: [
+	[ self wholeModelTogglePresenter state: treeFilter = #all ] ensure: [
 		isUpdatingToggle := false ]
 ]
 
@@ -2653,71 +2514,30 @@ MMCCoveragePresenter >> synchronizingDo: aBlock [
 
 { #category : 'text menu' }
 MMCCoveragePresenter >> textContextMenuAt: aPosition [
-	"Answer a new menu for a right click at aPosition (1-based, nil when the mouse is over no character): Inspect (first; enabled when an entity of the model is at aPosition, see entityAtTextPosition:; it inspects that entity with inspectAction, without moving the selection) then Copy (enabled when text is selected)."
+	"Answer a new menu for a right click at aPosition (see MMCCodePanelPresenter>>contextMenuAt:): Inspect (enabled when an entity of the model is at aPosition, see entityAtTextPosition:; it inspects it with inspectAction) then Copy."
 
-	| menu entity |
-	entity := self entityAtTextPosition: aPosition.
-	menu := SpMenuPresenter new.
-	menu addGroup: [ :group |
-			group
-				addItem: [ :item |
-						item
-							name: 'Inspect';
-							enabled: entity notNil;
-							action: [
-								entity ifNotNil: [ self inspectAction value: entity ] ] ];
-				addItem: [ :item |
-						item
-							name: 'Copy';
-							enabled: self textHasSelection;
-							action: [ self copyTextSelection ] ] ].
-	^ menu
+	^ codePanel contextMenuAt: aPosition
 ]
 
 { #category : 'text menu' }
 MMCCoveragePresenter >> textHasSelection [
 	"Answer true when the text widget (built) has a non-empty selection."
 
-	textPresenter hasAdapter ifFalse: [ ^ false ].
-	^ [ textPresenter adapter widget textArea editor hasSelection ]
-		  on: Error
-		  do: [ :error | false ]
+	^ codePanel textHasSelection
 ]
 
 { #category : 'text menu' }
 MMCCoveragePresenter >> textPositionAtGlobalPoint: aPoint [
-	"Answer the 1-based position of the character under aPoint (world coordinates) in the text widget, or nil without widget, outside the visible text widget, on the blank right of a line, below the last line or on a line break. The area lives in a scrolled transform: globalPointToLocal: gives the paragraph coordinates. characterBlockAtPoint: answers the nearest caret position (the next character when the point is in the right half of a character): it is corrected to the character actually under the point. Never fails."
+	"The character position under aPoint (see MMCCodePanelPresenter>>textPositionAtGlobalPoint:)."
 
-	textPresenter hasAdapter ifFalse: [ ^ nil ].
-	^ [
-		  | widget area local paragraph block index next |
-		  widget := textPresenter adapter widget.
-		  area := widget textArea.
-		  (widget bounds containsPoint: aPoint) ifFalse: [ ^ nil ].
-		  local := area globalPointToLocal: aPoint.
-		  paragraph := area paragraph.
-		  block := paragraph characterBlockAtPoint: local.
-		  index := block stringIndex.
-		  (local x < block left and: [ index > 1 ]) ifTrue: [
-				  (paragraph characterBlockForIndex: index - 1) top = block top
-					  ifTrue: [ index := index - 1 ] ].
-		  (index between: 1 and: area text size) ifFalse: [ ^ nil ].
-		  (#( 10 13 ) includes: (area text at: index) asInteger) ifTrue: [
-			  ^ nil ].
-		  block := paragraph characterBlockForIndex: index.
-		  (local y between: block top and: block bottom) ifFalse: [ ^ nil ].
-		  next := paragraph characterBlockForIndex: index + 1.
-		  (next top = block top and: [ local x >= next left ]) ifTrue: [
-			  ^ nil ].
-		  index ]
-		  on: Error
-		  do: [ :error | nil ]
+	^ codePanel textPositionAtGlobalPoint: aPoint
 ]
 
 { #category : 'accessing' }
 MMCCoveragePresenter >> textPresenter [
+	"The inner SpTextPresenter of the code panel (read-only text; its widget takes the rulers)."
 
-	^ textPresenter
+	^ codePanel textPresenter
 ]
 
 { #category : 'synchronisation' }
@@ -2735,7 +2555,7 @@ MMCCoveragePresenter >> textSelectionChangedTo: anInterval [
 		entity := navigator deepestEntityAt: position.
 		entity
 			ifNil: [
-					treePresenter unselectAll.
+					self treePresenter unselectAll.
 					detailsPresenter text: (self detailsTextAt: position) ]
 			ifNotNil: [
 					self selectEntityInTree: entity.
@@ -2746,33 +2566,20 @@ MMCCoveragePresenter >> textSelectionChangedTo: anInterval [
 
 { #category : 'updating' }
 MMCCoveragePresenter >> textWidgetBuilt [
-	"The text widget exists (window opening): if the theme is not forced, take the one of the text widget background, then put the decorations."
+	"The text widget exists (window opening; the code panel then puts the highlights): if the theme is not forced, take the one of the text widget background and rebuild the palette and the highlights."
 
-	themeIsForced == true ifFalse: [
-			| detected |
-			detected := self detectedThemeFor: self widgetBackgroundColor.
-			detected = theme ifFalse: [
-					theme := detected.
-					self buildPalette.
-					self buildDecorators ] ].
-	self applyDecorators
+	self detectThemeFromTextWidget ifTrue: [
+			self buildPalette.
+			self buildDecorators ]
 ]
 
-{ #category : 'accessing' }
-MMCCoveragePresenter >> theme [
-	"Answer #dark or #light."
+{ #category : 'updating' }
+MMCCoveragePresenter >> themeChanged [
+	"The theme changed (see #applyTheme:): rebuild the palette and the decorations, and the layered view (see #invalidateLayers)."
 
-	^ theme
-]
-
-{ #category : 'initialization' }
-MMCCoveragePresenter >> titled: aTitle around: aPresenter [
-	"Answer a frame showing aPresenter under the label aTitle (drawn in a strip above the panel by SpFrameLayout)."
-
-	^ SpFrameLayout new
-		  label: aTitle;
-		  child: aPresenter;
-		  yourself
+	self invalidateLayers.
+	self buildPalette.
+	self refreshHighlights
 ]
 
 { #category : 'tree' }
@@ -2811,11 +2618,9 @@ MMCCoveragePresenter >> totalCoverageText [
 
 { #category : 'tree' }
 MMCCoveragePresenter >> treeColorFor: anEntity [
-	"Answer nil (default color) for an entity with a region of its own, a neutral grey otherwise."
+	"Answer nil (default color) for an entity with a region of its own, the uncovered color otherwise."
 
-	^ (navigator isCovered: anEntity)
-		  ifTrue: [ nil ]
-		  ifFalse: [ self uncoveredTreeColor ]
+	^ navigationPresenter colorFor: anEntity
 ]
 
 { #category : 'layout' }
@@ -2825,30 +2630,27 @@ MMCCoveragePresenter >> treeColumnLayout [
 	^ SpBoxLayout newTopToBottom
 		  add: self fileSelectorLayout expand: false;
 		  add: self wholeModelLineLayout expand: false;
-		  add: treeStatusPresenter expand: false;
-		  add: (self titled: 'Model' around: treePresenter);
+		  add: self treeStatusPresenter expand: false;
+		  add: (self titled: 'Model' around: navigationPresenter);
 		  yourself
 ]
 
 { #category : 'tree' }
 MMCCoveragePresenter >> treeContextMenu [
-	"Answer a new menu with the items Inspect, enabled when an entity is selected in the tree, and Open source file in file manager (see openFileAction), enabled when the selected entity has an existing source file (a right click selects the row first)."
+	"Answer a new menu: Inspect (default item of the component) then Open source file in file manager (see #treeExtraMenuItemsFor:)."
 
-	| menu |
-	menu := SpMenuPresenter new.
-	menu addGroup: [ :group |
-			group
-				addItem: [ :item |
-						item
-							name: 'Inspect';
-							enabled: self selectedEntityInTree notNil;
-							action: [ self inspectTreeEntity ] ];
-				addItem: [ :item |
-						item
-							name: 'Open source file in file manager';
-							enabled: (self sourceFileOf: self selectedEntityInTree) notNil;
-							action: [ self openSourceFileOfTreeEntity ] ] ].
-	^ menu
+	^ navigationPresenter contextMenu
+]
+
+{ #category : 'tree' }
+MMCCoveragePresenter >> treeExtraMenuItemsFor: anEntity [
+	"The items of the context menu that need this presenter: Open source file in file manager, enabled when anEntity has an existing source file (see openFileAction). Answered as a block configuring an item."
+
+	^ { [ :item |
+		  item
+			  name: 'Open source file in file manager';
+			  enabled: (self sourceFileOf: anEntity) notNil;
+			  action: [ self openSourceFileOfTreeEntity ] ] }
 ]
 
 { #category : 'accessing' }
@@ -2876,26 +2678,26 @@ MMCCoveragePresenter >> treeFilter: aSymbol [
 MMCCoveragePresenter >> treeIconColumn [
 	"Answer the image column of the tree (the second and last one): the warning icon at the right of the name."
 
-	^ treePresenter columns last
+	^ self treePresenter columns last
 ]
 
 { #category : 'tree' }
 MMCCoveragePresenter >> treeLabelFor: anEntity [
-	"Answer '<type> <label>' for anEntity."
+	"Answer '<type> <label>' for anEntity (see MMCModelNavigationPresenter>>entityLabelFor:)."
 
-	^ (navigator typeNameOf: anEntity) , ' '
-	  , (navigator labelOf: anEntity)
+	^ navigationPresenter entityLabelFor: anEntity
 ]
 
-{ #category : 'accessing' }
+{ #category : 'tree' }
 MMCCoveragePresenter >> treePresenter [
+	"Answer the SpTreeTablePresenter of the navigation component."
 
-	^ treePresenter
+	^ navigationPresenter treePresenter
 ]
 
 { #category : 'synchronisation' }
 MMCCoveragePresenter >> treeSelectionChangedTo: anEntityOrNil [
-	"The tree selection changed by the user: re-apply the emphasis of the selected entity (see refreshEmphasis), except when a file switch follows, which rebuilds the highlights itself. Then, when the entity has no region in the current file but has some in another file, switch to the first such file and select its first region (see switchToFile:selecting:). Otherwise select the first region of the entity in the text (unchanged when it has none) and show its details. Selections made by the synchronisation (click in the text, file switch) are ignored here: they refresh the emphasis themselves."
+	"The tree selection changed by the user: re-apply the emphasis of the selected entity (see refreshEmphasis), except when a file switch follows, which rebuilds the highlights itself. Then, when the entity has no region in the current file but has some in another file, switch to the first such file and select its first region (see switchToFile:selecting:). Otherwise select the first region of the entity in the text, scrolling to it (unchanged when it has none) and show its details. Selections made by the synchronisation (click in the text, file switch) are ignored here: they refresh the emphasis themselves."
 
 	| file |
 	self isSynchronizing ifTrue: [ ^ self ].
@@ -2905,22 +2707,22 @@ MMCCoveragePresenter >> treeSelectionChangedTo: anEntityOrNil [
 	self synchronizingDo: [
 			anEntityOrNil ifNotNil: [
 					(navigator firstRegionOf: anEntityOrNil) ifNotNil: [ :region |
-						textPresenter selectionInterval: region interval ] ].
+						codePanel showInterval: region interval ] ].
 			detailsPresenter text: (self detailsTextFor: anEntityOrNil) ]
 ]
 
-{ #category : 'accessing' }
+{ #category : 'tree' }
 MMCCoveragePresenter >> treeStatusPresenter [
 	"Answer the label shown between the check box and the tree (empty states)."
 
-	^ treeStatusPresenter
+	^ navigationPresenter statusPresenter
 ]
 
-{ #category : 'accessing' }
+{ #category : 'tree' }
 MMCCoveragePresenter >> treeStatusText [
-	"Answer the message of the empty states of the tree, or an empty string."
+	"Answer the message of the empty states currently shown above the tree (empty when everything is fine)."
 
-	^ treeStatusText ifNil: [ '' ]
+	^ navigationPresenter statusPresenter label asString
 ]
 
 { #category : 'accessing' }
@@ -2959,7 +2761,7 @@ MMCCoveragePresenter >> unsubscribeFromColorScheme [
 MMCCoveragePresenter >> updateFileCoverage: aCoverage [
 	"Replace the coverage and everything derived from it (plan, palette, text, uncovered zones, summary, details, decorations, navigator and tree roots). The theme, the Moose model and the tree filter are kept. Order matters: decorations are removed before the text changes, and put back last."
 
-	self clearDecorators.
+	codePanel clearHighlights.
 	fileCoverage := aCoverage.
 	plan := MMCHighlightPlan for: fileCoverage.
 	uncoveredRegions := fileCoverage uncoveredRegions.
@@ -2968,7 +2770,7 @@ MMCCoveragePresenter >> updateFileCoverage: aCoverage [
 	self buildNavigator.
 	self refreshTree.
 	self buildDecorators.
-	self applyDecorators.
+	codePanel applyHighlights.
 	self refreshLayers
 ]
 
@@ -2999,32 +2801,19 @@ MMCCoveragePresenter >> updateLayersLegendFor: aGeometry [
 
 { #category : 'tree' }
 MMCCoveragePresenter >> updateTreeStatus [
-	"Show the message of the empty states: no Moose model, no entity of the model anchored in the file, or no visible entity because some types are hidden."
+	"Show the message of the empty states: no Moose model, no entity of the model anchored in the file, or no visible entity because some types are hidden (shown by the component when the navigator has no root). The check box follows the model."
 
-	treeStatusText := model
-		                  ifNil: [
-		                  'No Moose model: open with MMCCoveragePresenter openOn:file:' ]
-		                  ifNotNil: [
-				                  navigator roots isEmpty
-					                  ifTrue: [
-							                  self hiddenTypeCount > 0
-								                  ifTrue: [
-								                  'No visible entity: some types are hidden (see Setting)' ]
-								                  ifFalse: [
-										                  'No entity of the model is anchored in this file (rootFolder: '
-										                  , self rootFolderText , ')' ] ]
-					                  ifFalse: [ '' ] ].
-	treeStatusPresenter label: treeStatusText.
-	wholeModelTogglePresenter enabled: model notNil
-]
-
-{ #category : 'initialization' }
-MMCCoveragePresenter >> validateTheme: aSymbol [
-
-	(#( dark light ) includes: aSymbol) ifFalse: [
-			self error:
-				'Unknown theme ' , aSymbol printString
-				, ' (expected #dark or #light)' ]
+	navigationPresenter emptyRootsMessage: (model
+			 ifNil: [
+			 'No Moose model: open with MMCCoveragePresenter openOn:file:' ]
+			 ifNotNil: [
+					 self hiddenTypeCount > 0
+						 ifTrue: [
+						 'No visible entity: some types are hidden (see Setting)' ]
+						 ifFalse: [
+								 'No entity of the model is anchored in this file (rootFolder: '
+								 , self rootFolderText , ')' ] ]).
+	navigationPresenter wholeModelTogglePresenter enabled: model notNil
 ]
 
 { #category : 'files' }
@@ -3033,7 +2822,7 @@ MMCCoveragePresenter >> visibleFiles [
 
 	| pattern |
 	modelFiles ifNil: [ ^ #(  ) ].
-	pattern := fileFilterPresenter text asString asLowercase.
+	pattern := fileFilterBar nameText asLowercase.
 	pattern ifEmpty: [ ^ modelFiles files asArray ].
 	^ modelFiles files select: [ :each |
 			  (modelFiles relativeNameOf: each) asLowercase includesSubstring:
@@ -3042,11 +2831,9 @@ MMCCoveragePresenter >> visibleFiles [
 
 { #category : 'tree' }
 MMCCoveragePresenter >> warningIconFor: anEntity [
-	"Answer the shared small warning icon when anEntity has no SourceAnchor (it cannot be shown in the text), nil otherwise."
+	"Answer the shared small warning icon when anEntity has no SourceAnchor, nil otherwise."
 
-	^ (navigator hasSourceAnchor: anEntity)
-		  ifTrue: [ nil ]
-		  ifFalse: [ Smalltalk ui icons iconNamed: #smallWarning ]
+	^ navigationPresenter warningIconFor: anEntity
 ]
 
 { #category : 'tree' }
@@ -3064,24 +2851,15 @@ MMCCoveragePresenter >> wholeModelLineLayout [
 	"The Whole model check box (left, takes the room) and, at its right, the Set root folder button above the Colors button."
 
 	^ SpBoxLayout newLeftToRight
-		  add: wholeModelTogglePresenter expand: true;
+		  add: self wholeModelTogglePresenter expand: true;
 		  add: self rootAndColorButtonsLayout expand: false;
 		  yourself
 ]
 
-{ #category : 'accessing' }
+{ #category : 'tree' }
 MMCCoveragePresenter >> wholeModelTogglePresenter [
 
-	^ wholeModelTogglePresenter
-]
-
-{ #category : 'updating' }
-MMCCoveragePresenter >> widgetBackgroundColor [
-	"Answer the background color of the text widget itself (opaque, unlike textArea backgroundColor), or nil when the adapter or widget is not available."
-
-	^ [ textPresenter adapter widget color ]
-		  on: Error
-		  do: [ nil ]
+	^ navigationPresenter wholeModelTogglePresenter
 ]
 
 { #category : 'initialization' }

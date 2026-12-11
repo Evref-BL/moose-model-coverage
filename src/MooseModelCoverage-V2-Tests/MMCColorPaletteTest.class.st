@@ -245,10 +245,99 @@ MMCColorPaletteTest >> testNonSymbolThemeRaisesErrorMentioningTheme [
 	self assert: (message includesSubstring: 'theme')
 ]
 
+{ #category : 'tests - outline' }
+MMCColorPaletteTest >> testOutlineColorContrastsWithTheBackgroundOfItsTheme [
+	"Near black on the light theme, near white on the dark one (not pure black or white)."
+
+	| light dark |
+	light := MMCColorPalette outlineColorForTheme: #light.
+	dark := MMCColorPalette outlineColorForTheme: #dark.
+	self assert: light luminance < 0.2.
+	self assert: dark luminance > 0.8.
+	self deny: light = Color black.
+	self deny: dark = Color white
+]
+
+{ #category : 'tests - outline' }
+MMCColorPaletteTest >> testOutlineColorForAnUnknownOrNilThemeIsTheLightOne [
+	"Only #dark selects the dark outline, any other theme falls back on the light one."
+
+	self
+		assert: (MMCColorPalette outlineColorForTheme: #sepia)
+		equals: (MMCColorPalette outlineColorForTheme: #light).
+	self
+		assert: (MMCColorPalette outlineColorForTheme: nil)
+		equals: (MMCColorPalette outlineColorForTheme: #light).
+	self
+		assert: (MMCColorPalette outlineColorForTheme: 'dark')
+		equals: (MMCColorPalette outlineColorForTheme: #light)
+]
+
+{ #category : 'tests - outline' }
+MMCColorPaletteTest >> testOutlineColorForTheDarkTheme [
+
+	self
+		assert: (MMCColorPalette outlineColorForTheme: #dark)
+		equals: (Color r: 1 g: 0.97 b: 0.8)
+]
+
+{ #category : 'tests - outline' }
+MMCColorPaletteTest >> testOutlineColorForTheLightTheme [
+
+	self
+		assert: (MMCColorPalette outlineColorForTheme: #light)
+		equals: (Color r: 0.04 g: 0.04 b: 0.15)
+]
+
+{ #category : 'tests - outline' }
+MMCColorPaletteTest >> testOutlineColorIsDistinctFromEveryHighlightColor [
+	"The outline must not blend with a fill: it differs from the color of each type, covered or not, in both themes."
+
+	#( #light #dark ) do: [ :theme |
+			| palette outline |
+			palette := MMCColorPalette
+				           forTypeNames: #( 'Class' 'Method' 'Interface'
+				              'Enum' )
+				           theme: theme.
+			outline := palette outlineColor.
+			#( 'Class' 'Method' 'Interface' 'Enum' ) do: [ :type |
+					1 to: 3 do: [ :depth |
+							self
+								deny: (palette colorForType: type depth: depth) = outline
+								description: type , ' ' , theme printString ] ] ]
+]
+
+{ #category : 'tests - outline' }
+MMCColorPaletteTest >> testOutlineColorIsOpaqueAndDiffersBetweenThemes [
+
+	self
+		assert: (MMCColorPalette outlineColorForTheme: #light) alpha
+		equals: 1.0.
+	self
+		assert: (MMCColorPalette outlineColorForTheme: #dark) alpha
+		equals: 1.0.
+	self deny: (MMCColorPalette outlineColorForTheme: #light)
+		= (MMCColorPalette outlineColorForTheme: #dark)
+]
+
 { #category : 'tests' }
 MMCColorPaletteTest >> testPaletteKeepsItsTheme [
 	self assert: (self newPaletteForTypes: #( 'Class' ) theme: #light) theme equals: #light.
 	self assert: (self newPaletteForTypes: #( 'Class' ) theme: #dark) theme equals: #dark
+]
+
+{ #category : 'tests - outline' }
+MMCColorPaletteTest >> testPaletteOutlineColorFollowsItsTheme [
+
+	self
+		assert: (MMCColorPalette forTypeNames: #( 'Class' ) theme: #light)
+				outlineColor
+		equals: (MMCColorPalette outlineColorForTheme: #light).
+	self
+		assert:
+		(MMCColorPalette forTypeNames: #( 'Class' ) theme: #dark)
+			outlineColor
+		equals: (MMCColorPalette outlineColorForTheme: #dark)
 ]
 
 { #category : 'tests' }

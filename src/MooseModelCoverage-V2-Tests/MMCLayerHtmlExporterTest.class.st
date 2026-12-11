@@ -118,6 +118,16 @@ MMCLayerHtmlExporterTest >> hostileName [
 ]
 
 { #category : 'fixtures' }
+MMCLayerHtmlExporterTest >> lineBandOf: aFrame lineHeight: aLineHeight [
+	"Smalltalk twin of the JavaScript lineBand(f) of the script: whole lines, answers top @ height in pixels."
+
+	^ (aFrame at: 'firstLine') - 1 * aLineHeight
+	  @
+	  ((aFrame at: 'lastLine') - (aFrame at: 'firstLine') + 1
+	   * aLineHeight)
+]
+
+{ #category : 'fixtures' }
 MMCLayerHtmlExporterTest >> regionOf: anEntity from: first to: last [
 
 	^ MMCEntityRegion
@@ -136,6 +146,18 @@ MMCLayerHtmlExporterTest >> sanitizedNameOf: aFileName [
 		   fileName: aFileName
 		   modelName: 'M'
 		   metricsText: '') sanitizedName
+]
+
+{ #category : 'fixtures' }
+MMCLayerHtmlExporterTest >> sectionOf: aString from: aStartMarker to: anEndMarker [
+	"The part of aString from aStartMarker up to anEndMarker (both must be found)."
+
+	| start end |
+	start := aString findString: aStartMarker.
+	end := aString findString: anEndMarker startingAt: start + 1.
+	self assert: start > 0 description: aStartMarker , ' not found'.
+	self assert: end > start description: anEndMarker , ' not found'.
+	^ aString copyFrom: start to: end - 1
 ]
 
 { #category : 'fixtures' }
@@ -563,6 +585,20 @@ MMCLayerHtmlExporterTest >> testFrameColorComesFromThePaletteForTheTypeAndTheCol
 ]
 
 { #category : 'tests' }
+MMCLayerHtmlExporterTest >> testFramesCarryTheSubSlotsOfTheSiblingsSharingLines [
+	"In the standard file the class is alone in column 1 and the methods m1 (line 1) and m2 (lines 1-2) collide in column 2."
+
+	| frames |
+	frames := self standardExporter dataStructure at: 'frames'.
+	self
+		assert: (frames collect: [ :each | each at: 'subSlot' ])
+		equals: #( 0 0 1 ).
+	self
+		assert: (frames collect: [ :each | each at: 'subSlotCount' ])
+		equals: #( 1 2 2 )
+]
+
+{ #category : 'tests' }
 MMCLayerHtmlExporterTest >> testFramesCharacterIntervalsAndLineNumbers [
 
 	| exporter frame |
@@ -611,20 +647,49 @@ MMCLayerHtmlExporterTest >> testFramesColumnsAndLinesEqualTheFlameLayout [
 { #category : 'tests' }
 MMCLayerHtmlExporterTest >> testFramesHaveTheExpectedKeysAndTypes [
 
-	| frames |
+	| frames integerKeys |
 	frames := self standardExporter dataStructure at: 'frames'.
 	self assert: frames size equals: 3.
+	integerKeys := #( 'column' 'depth' 'first' 'last' 'firstLine'
+	                  'lastLine' 'characters' 'subSlot' 'subSlotCount'
+	                  'firstLineSlot' 'firstLineCount' 'lastLineSlot'
+	                  'lastLineCount' 'groupFirstLine' 'groupLastLine'
+	                  'entity' ).
 	frames do: [ :each |
 			self
-				assert: each keys asSortedCollection asArray
-				equals:
-					#( 'characters' 'color' 'column' 'depth' 'entity' 'first' 'firstLine'
-					   'last' 'lastLine' 'leaf' ).
-			#( 'column' 'depth' 'first' 'last' 'firstLine' 'lastLine'
-			   'characters' ) do: [ :key |
-				self assert: (each at: key) isInteger ].
-			self assert: (each at: 'entity') isInteger.
-			self assert: ((each at: 'leaf') isKindOf: Boolean) ]
+				assert: each keys asSet
+				equals: (integerKeys , #( 'color' 'leaf' 'grouped' )) asSet.
+			integerKeys do: [ :key | self assert: (each at: key) isInteger ].
+			self assert: ((each at: 'leaf') isKindOf: Boolean).
+			self assert: ((each at: 'grouped') isKindOf: Boolean).
+			self assert: (each at: 'color') isString.
+			self assert: (each at: 'subSlot') >= 0.
+			self assert: (each at: 'subSlotCount') >= 1.
+			self assert: (each at: 'subSlot') < (each at: 'subSlotCount').
+			self assert: ((each at: 'firstLineSlot')
+					 between: 0
+					 and: (each at: 'firstLineCount') - 1).
+			self assert: ((each at: 'lastLineSlot')
+					 between: 0
+					 and: (each at: 'lastLineCount') - 1).
+			self assert: (each at: 'groupFirstLine') <= (each at: 'firstLine').
+			self assert: (each at: 'groupLastLine') >= (each at: 'lastLine').
+			"A frame alone keeps one slice and no group."
+			(each at: 'grouped') ifFalse: [
+					self assert: (each at: 'firstLineCount') equals: 1.
+					self assert: (each at: 'lastLineCount') equals: 1 ] ]
+]
+
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testFramesSubSlotsEqualThoseOfTheFlameLayout [
+
+	| coverage data layout |
+	coverage := self standardCoverage.
+	data := (self exporterOn: coverage) dataStructure.
+	layout := self flameLayoutOf: coverage.
+	(data at: 'frames') with: layout frames do: [ :each :frame |
+			self assert: (each at: 'subSlot') equals: frame subSlot.
+			self assert: (each at: 'subSlotCount') equals: frame subSlotCount ]
 ]
 
 { #category : 'tests - json and html' }
@@ -755,6 +820,73 @@ MMCLayerHtmlExporterTest >> testJsonNeverContainsAClosingTagOrACommentOpening [
 ]
 
 { #category : 'tests' }
+MMCLayerHtmlExporterTest >> testJsonStringCarriesTheSubSlotKeys [
+
+	| json |
+	json := self standardExporter jsonString.
+	self assert: (json includesSubstring: '"subSlot"').
+	self assert: (json includesSubstring: '"subSlotCount"')
+]
+
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testLineBandIsTheWholeLinesOfAFrameSharingItsLine [
+	"Hand-derived with the lineHeight of the exported layout. Three siblings on the single line 1 (subSlotCount 3): the mark is the whole line, top 0 and height lineHeight, not a third of it (nor its 90 %). The parent frame and a frame cut on lines 3 to 4 of a text of 5 lines of 10 characters (line n starts at 11 * (n - 1) + 1): top 2 * lineHeight, height 2 * lineHeight."
+
+	| coverage frames lineHeight band exporter frame |
+	coverage := self
+		            coverageOnText: (String new: 30 withAll: $a)
+		            regions: {
+				            (self
+					             regionOf: (self entity: FamixJavaClass named: 'C')
+					             from: 1
+					             to: 30).
+				            (self
+					             regionOf: (self entity: FamixJavaMethod named: 'a')
+					             from: 2
+					             to: 9).
+				            (self
+					             regionOf: (self entity: FamixJavaMethod named: 'b')
+					             from: 11
+					             to: 19).
+				            (self
+					             regionOf: (self entity: FamixJavaMethod named: 'c')
+					             from: 21
+					             to: 29) }.
+	exporter := self exporterOn: coverage.
+	frames := exporter dataStructure at: 'frames'.
+	lineHeight := (exporter dataStructure at: 'layout') at: 'lineHeight'.
+	self assert: lineHeight > 3.
+	frames do: [ :each |
+			band := self lineBandOf: each lineHeight: lineHeight.
+			self assert: band x equals: 0.
+			self assert: band y equals: lineHeight ].
+	self
+		assert: (frames collect: [ :each | each at: 'subSlotCount' ])
+		equals: #( 1 3 3 3 ).
+	"the 90 % slice of the flame would be a third of the line: the band is not it"
+	self assert:
+		(self lineBandOf: frames third lineHeight: lineHeight) y
+		> (lineHeight // 3).
+	coverage := self
+		            coverageOnText: (String streamContents: [ :stream |
+					             5 timesRepeat: [
+							             stream
+								             nextPutAll: 'aaaaaaaaaa';
+								             nextPut: Character lf ] ])
+		            regions: { (self
+				             regionOf: (self entity: FamixJavaMethod named: 'm')
+				             from: 25
+				             to: 40) }.
+	exporter := self exporterOn: coverage.
+	frame := (exporter dataStructure at: 'frames') first.
+	self assert: (frame at: 'firstLine') equals: 3.
+	self assert: (frame at: 'lastLine') equals: 4.
+	band := self lineBandOf: frame lineHeight: lineHeight.
+	self assert: band x equals: 2 * lineHeight.
+	self assert: band y equals: 2 * lineHeight
+]
+
+{ #category : 'tests' }
 MMCLayerHtmlExporterTest >> testLineStartsAreConsistentWithTheLines [
 
 	| coverage data lines starts text |
@@ -788,6 +920,31 @@ MMCLayerHtmlExporterTest >> testLinesConcatenatedAreTheTextOfTheFile [
 						 do: [ :line | stream nextPutAll: line ]
 						 separatedBy: [ stream nextPut: Character lf ] ])
 		equals: coverage text
+]
+
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testMarksOfTheCodeUseTheWholeLinesAndTheFlameKeepsItsBoxes [
+	"The mark .m of the highlighted entity spans the full code width, so it is a band of whole lines (lineBand), no longer the sub-line box of the flame (frameBox, 90 % of a slice when frames share a line) which gave a bordered strip across the text. frameBox is untouched and still used by the flame frames only."
+
+	| html update flame |
+	html := self standardExporter htmlString.
+	self assert: (html includesSubstring: 'function lineBand(f) {').
+	self assert: (html includesSubstring:
+			 '"top:" + ((f.firstLine - 1) * L.lineHeight) + "px;height:" + ((f.lastLine - f.firstLine + 1) * L.lineHeight) + "px"').
+	update := self
+		          sectionOf: html
+		          from: 'function update() {'
+		          to: 'function setColumnWidth('.
+	self assert: (update includesSubstring:
+			 '<div class=\"m\" style=\"" + lineBand(f) + "\">').
+	self deny: (update includesSubstring: 'frameBox(').
+	flame := self
+		         sectionOf: html
+		         from: 'function renderFlame() {'
+		         to: 'function statusText('.
+	self assert: (flame includesSubstring: 'frameBox(f)').
+	self deny: (flame includesSubstring: 'lineBand(').
+	self assert: (html includesSubstring: 'function frameBox(f) {')
 ]
 
 { #category : 'tests - export' }
@@ -880,6 +1037,75 @@ MMCLayerHtmlExporterTest >> testSanitizedNameReplacesSpacesSlashesAndExoticChara
 ]
 
 { #category : 'tests' }
+MMCLayerHtmlExporterTest >> testScriptHasNoWidthBasedNameToggle [
+	"The siblings keep the whole column width: the names are no longer hidden by a per-frame width (the nw class and the --fw variable are gone)."
+
+	| html |
+	html := self standardExporter htmlString.
+	self deny: (html includesSubstring: '--fw').
+	self deny: (html includesSubstring: '.nw').
+	self deny: (html includesSubstring: '"nw"').
+	self deny: (html includesSubstring: 'f.subSlotCount').
+	self assert: (html includesSubstring: 'function sliceTop(').
+	self assert: (html includesSubstring: 'function boxEdges(').
+	self assert: (html includesSubstring: 'function frameBox(')
+]
+
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testScriptStacksTheFramesVerticallyInTheirSlices [
+	"The viewer script cuts a line into count slices (first frame on top), a box is 90 % of its slice centred in it; the top of a frame is its slice on its first line, its bottom its slice on its last line; the column offset only moves it horizontally."
+
+	| html |
+	html := self standardExporter htmlString.
+	self assert:
+		(html includesSubstring: 'Math.floor(L.lineHeight * slot / count)').
+	self assert: (html includesSubstring: 'Math.floor(h * 9 / 10)').
+	self assert: (html includesSubstring:
+			 'boxEdges(f.firstLine, f.firstLineSlot, f.firstLineCount)').
+	self assert: (html includesSubstring:
+			 'boxEdges(f.lastLine, f.lastLineSlot, f.lastLineCount)').
+	self assert: (html includesSubstring:
+			 '"top:" + a[0] + "px;height:" + Math.max(b[1] - a[0], 1) + "px"').
+	self assert:
+		(html includesSubstring: 'var(--colw) * " + (f.column - 1)')
+]
+
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testStyleSheetGroupOutlineIsDashedAndNeverATarget [
+	"The .g divs of the groups are a dashed rounded outline of the column, decorative: the mouse goes through them."
+
+	| html start rule |
+	html := self standardExporter htmlString.
+	start := html findString: '.g {'.
+	self assert: start > 0.
+	rule := html copyFrom: start to: (html indexOf: $} startingAt: start).
+	self assert: (rule includesSubstring: 'dashed').
+	self assert: (rule includesSubstring: 'border-radius: 3px').
+	self assert: (rule includesSubstring: 'pointer-events: none')
+]
+
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testStyleSheetPutsTheTextAboveTheThinFaintMarks [
+	"#marks is behind (z-index 0) the text (#lines is positioned, z-index 1), the mark has a 1 px border and a 0.1 opaque veil."
+
+	| html marks lines mark veil |
+	html := self standardExporter htmlString.
+	marks := self sectionOf: html from: '#marks {' to: '}'.
+	self assert: (marks includesSubstring: 'z-index: 0').
+	self deny: (marks includesSubstring: 'z-index: 1').
+	lines := self sectionOf: html from: '#lines {' to: '}'.
+	self assert: (lines includesSubstring: 'position: relative').
+	self assert: (lines includesSubstring: 'z-index: 1').
+	mark := self sectionOf: html from: '.m {' to: '}'.
+	self assert:
+		(mark includesSubstring: 'border: 1px solid var(--accent)').
+	self deny: (mark includesSubstring: '2px').
+	veil := self sectionOf: html from: '.m::before {' to: '}'.
+	self assert: (veil includesSubstring: 'opacity: 0.1;').
+	self deny: (veil includesSubstring: '0.15')
+]
+
+{ #category : 'tests' }
 MMCLayerHtmlExporterTest >> testSummaryRowsAreUsedInTheSummary [
 
 	| exporter summary |
@@ -910,6 +1136,39 @@ MMCLayerHtmlExporterTest >> testTextOfTheFileWithAScriptEndStaysInertInTheDocume
 	back := NeoJSONReader fromString: exporter jsonString.
 	self assert: (back at: 'lines') equals: #( '</script><!-- x' ).
 	self assert: (back at: 'lineStarts') equals: #( 1 )
+]
+
+{ #category : 'tests' }
+MMCLayerHtmlExporterTest >> testThreeSiblingsOnOneLineAreCutInThreeParts [
+
+	| coverage frames |
+	coverage := self
+		            coverageOnText: (String new: 30 withAll: $a)
+		            regions: {
+				            (self
+					             regionOf: (self entity: FamixJavaClass named: 'C')
+					             from: 1
+					             to: 30).
+				            (self
+					             regionOf: (self entity: FamixJavaMethod named: 'a')
+					             from: 2
+					             to: 9).
+				            (self
+					             regionOf: (self entity: FamixJavaMethod named: 'b')
+					             from: 11
+					             to: 19).
+				            (self
+					             regionOf: (self entity: FamixJavaMethod named: 'c')
+					             from: 21
+					             to: 29) }.
+	frames := (self exporterOn: coverage) dataStructure at: 'frames'.
+	self assert: frames size equals: 4.
+	self
+		assert: (frames collect: [ :each | each at: 'subSlot' ])
+		equals: #( 0 0 1 2 ).
+	self
+		assert: (frames collect: [ :each | each at: 'subSlotCount' ])
+		equals: #( 1 3 3 3 )
 ]
 
 { #category : 'tests' }
