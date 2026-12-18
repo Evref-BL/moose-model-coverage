@@ -81,6 +81,50 @@ MMCFileTreeNodeTest >> testAddFileSegmentsAnswersTheLeaf [
 	self assert: (top folderNamed: 'src') children first == leaf
 ]
 
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testAddFileSegmentsForwardsToAddPayload [
+
+	| top leaf |
+	top := MMCFileTreeNode new.
+	leaf := top addFile: #file segments: #( 'a' 'b.st' ).
+	self assert: leaf payload identicalTo: #file.
+	self assert: (top addFile: #file segments: #(  )) isNil
+]
+
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testAddPayloadAnswersTheLeafCarryingThePayload [
+
+	| top leaf |
+	top := MMCFileTreeNode new.
+	leaf := top addPayload: #thing segments: #( 'a' 'b.st' ).
+	self assert: leaf payload identicalTo: #thing.
+	self assert: leaf name equals: 'b.st'.
+	self assert: leaf isFile.
+	self assert: leaf parent name equals: 'a'
+]
+
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testAddPayloadWithoutSegmentsAnswersNilAndAddsNothing [
+
+	| top |
+	top := MMCFileTreeNode new.
+	self assert: (top addPayload: #thing segments: #(  )) isNil.
+	self assert: top children isEmpty
+]
+
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testChildrenCanBeReplaced [
+
+	| node child |
+	node := MMCFileTreeNode new.
+	self assert: node children isEmpty.
+	child := MMCFileTreeNode new
+		         name: 'x';
+		         yourself.
+	node children: (OrderedCollection with: child).
+	self assert: node children asArray equals: { child }
+]
+
 { #category : 'tests' }
 MMCFileTreeNodeTest >> testChildrenKnowTheirParent [
 
@@ -158,6 +202,22 @@ MMCFileTreeNodeTest >> testCompactKeepsTheFilesOfTheLeaves [
 		assert:
 		(roots first children collect: [ :each | each file ]) asArray
 		equals: #( 'a/b/F.java' 'a/b/G.java' )
+]
+
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testCompactKeepsThePayloadOfTheLeaves [
+
+	| roots |
+	roots := MMCFileTreeNode compactedRoots: (MMCFileTreeNode
+			          rootsOf: #( 1 2 )
+			          naming: [ :each | 'a/b/f' , each printString ]).
+	self assert: roots first name equals: 'a/b'.
+	self
+		assert: (roots first children collect: #payload) asArray
+		equals: #( 1 2 ).
+	self
+		assert: (roots first children collect: #relativeName) asArray
+		equals: #( 'a/b/f1' 'a/b/f2' )
 ]
 
 { #category : 'tests - compact' }
@@ -281,6 +341,58 @@ MMCFileTreeNodeTest >> testFileAtTheRootIsALeafAtTopLevel [
 	self assert: roots first parent isNil
 ]
 
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testFileIsAnAliasOfPayload [
+
+	| node |
+	node := MMCFileTreeNode new.
+	self assert: node file isNil.
+	node file: #one.
+	self assert: node payload identicalTo: #one.
+	self assert: node isFile.
+	node payload: #two.
+	self assert: node file identicalTo: #two.
+	node payload: nil.
+	self assert: node isFolder
+]
+
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testFileNodeNamedIgnoresFolders [
+
+	| roots |
+	roots := self rootsOf: #( 'a/b/c.st' ).
+	self assert: (roots first fileNodeNamed: 'a/b') isNil.
+	self
+		assert: (roots first fileNodeNamed: 'a/b/c.st') payload
+		equals: 'a/b/c.st'
+]
+
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testFilesAreTheLeavesInTreeOrder [
+
+	| roots files |
+	roots := self rootsOf: #( 'b/z.st' 'b/a/y.st' 'a.st' 'b/a/x.st' ).
+	files := (roots flatCollect: [ :each | each files ]) collect: [ :each |
+		         each payload ].
+	self
+		assert: files asArray
+		equals: #( 'b/a/x.st' 'b/a/y.st' 'b/z.st' 'a.st' )
+]
+
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testFilesOfAFileIsItself [
+
+	| leaf |
+	leaf := (self rootsOf: #( 'a.st' )) first.
+	self assert: leaf files asArray equals: { leaf }
+]
+
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testFilesOfAnEmptyFolderIsEmpty [
+
+	self assert: MMCFileTreeNode new files isEmpty
+]
+
 { #category : 'tests' }
 MMCFileTreeNodeTest >> testFolderAndFileMayShareTheSameName [
 
@@ -350,6 +462,16 @@ MMCFileTreeNodeTest >> testIsFileAndIsFolderAreExclusive [
 	self deny: file isFolder
 ]
 
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testLeadingAndDoubleSlashesGiveTheSameTreeAsCleanNames [
+
+	| roots |
+	roots := self rootsOf: #( '/a//b.st' ).
+	self assert: roots size equals: 1.
+	self assert: roots first name equals: 'a'.
+	self assert: roots first children first relativeName equals: 'a/b.st'
+]
+
 { #category : 'tests' }
 MMCFileTreeNodeTest >> testLeafKeepsItsFileAndIsNamedByTheLastSegment [
 
@@ -386,6 +508,36 @@ MMCFileTreeNodeTest >> testNamingBlockGivesTheRelativeName [
 MMCFileTreeNodeTest >> testNoFilesGiveNoRoots [
 
 	self assert: (self rootsOf: #(  )) isEmpty
+]
+
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testNodeNamedAnswersNilWhenAbsent [
+
+	| roots |
+	roots := self rootsOf: #( 'a/b.st' ).
+	self assert: (roots first nodeNamed: 'a/zzz.st') isNil.
+	self assert: (roots first nodeNamed: 'b.st') isNil
+]
+
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testNodeNamedAnswersTheReceiverForItsOwnName [
+
+	| roots |
+	roots := self rootsOf: #( 'a/b.st' ).
+	self assert: (roots first nodeNamed: 'a') identicalTo: roots first
+]
+
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testNodeNamedFindsFilesAndFolders [
+
+	| roots |
+	roots := MMCFileTreeNode rootsOf: #( 1 2 ) naming: [ :each |
+			         each = 1
+				         ifTrue: [ 'a/b/c.st' ]
+				         ifFalse: [ 'a/d.st' ] ].
+	self assert: (roots first nodeNamed: 'a/b/c.st') payload equals: 1.
+	self assert: (roots first nodeNamed: 'a/b') isFolder.
+	self assert: (roots first nodeNamed: 'a/d.st') payload equals: 2
 ]
 
 { #category : 'tests' }
@@ -446,6 +598,16 @@ MMCFileTreeNodeTest >> testPathFromRootOfARootIsItself [
 	self assert: roots first pathFromRoot equals: { roots first }
 ]
 
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testPayloadOfAFolderIsNil [
+
+	| top leaf |
+	top := MMCFileTreeNode new.
+	leaf := top addPayload: #thing segments: #( 'a' 'b.st' ).
+	self assert: leaf parent payload isNil.
+	self assert: leaf parent isFolder
+]
+
 { #category : 'tests' }
 MMCFileTreeNodeTest >> testPrecedesComparesNamesIgnoringCase [
 
@@ -474,6 +636,29 @@ MMCFileTreeNodeTest >> testPrintOnShowsTheName [
 	self assert: roots first printString equals: 'MMCFileTreeNode(a)'
 ]
 
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testRelativeNameJoinsTheParentChain [
+
+	| roots leaf |
+	roots := self rootsOf: #( 'src/pkg/Foo.st' ).
+	leaf := roots first children first children first.
+	self assert: leaf relativeName equals: 'src/pkg/Foo.st'.
+	self assert: leaf parent relativeName equals: 'src/pkg'.
+	self assert: roots first relativeName equals: 'src'
+]
+
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testRelativeNameOfACompactedFolderAndItsFile [
+
+	| roots leaf |
+	roots := self compactedRootsOf: #( 'src/pkg/Foo.st' ).
+	self assert: roots first name equals: 'src/pkg'.
+	self assert: roots first relativeName equals: 'src/pkg'.
+	leaf := roots first children first.
+	self assert: leaf relativeName equals: 'src/pkg/Foo.st'.
+	self assert: leaf payload equals: 'src/pkg/Foo.st'
+]
+
 { #category : 'tests' }
 MMCFileTreeNodeTest >> testRootsOfBuildsFoldersAndLeaves [
 
@@ -487,6 +672,17 @@ MMCFileTreeNodeTest >> testRootsOfBuildsFoldersAndLeaves [
 	self
 		assert: (self namesOf: a children)
 		equals: #( 'Alpha.java' 'Beta.java' )
+]
+
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testRootsOfKeepsTheElementAsPayload [
+
+	| object roots |
+	object := Object new.
+	roots := MMCFileTreeNode
+		         rootsOf: { object }
+		         naming: [ :each | 'x/y.st' ].
+	self assert: roots first children first payload identicalTo: object
 ]
 
 { #category : 'tests - compact' }
@@ -507,6 +703,24 @@ MMCFileTreeNodeTest >> testSameFolderIsSharedByItsFiles [
 	self assert: roots first children size equals: 2
 ]
 
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testSegmentsOfIgnoresLeadingTrailingAndDoubleSlashes [
+
+	self
+		assert: (MMCFileTreeNode segmentsOf: '/a//b/c.st/') asArray
+		equals: #( 'a' 'b' 'c.st' ).
+	self assert: (MMCFileTreeNode segmentsOf: '') isEmpty.
+	self assert: (MMCFileTreeNode segmentsOf: '///') isEmpty
+]
+
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testSegmentsOfSplitsOnSlash [
+
+	self
+		assert: (MMCFileTreeNode segmentsOf: 'a/b/c.st') asArray
+		equals: #( 'a' 'b' 'c.st' )
+]
+
 { #category : 'tests' }
 MMCFileTreeNodeTest >> testSortDoesNotDependOnTheOrderOfTheInput [
 
@@ -525,10 +739,34 @@ MMCFileTreeNodeTest >> testSortIsAlphabeticalIgnoringCase [
 		equals: #( 'a.txt' 'b.txt' 'C.txt' 'D.txt' )
 ]
 
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testSubclassBuildsNodesOfItsOwnClass [
+
+	| top leaf |
+	top := MMCComparisonFileNode new.
+	leaf := top addPayload: #p segments: #( 'a' 'b.st' ).
+	self assert: leaf class identicalTo: MMCComparisonFileNode.
+	self assert: leaf parent class identicalTo: MMCComparisonFileNode.
+	self assert: leaf payload identicalTo: #p
+]
+
 { #category : 'tests' }
 MMCFileTreeNodeTest >> testTopLevelNodesHaveNoParent [
 
 	| roots |
 	roots := self rootsOf: #( 'a/x' 'b/y' 'c' ).
 	roots do: [ :each | self assert: each parent isNil ]
+]
+
+{ #category : 'tests - payload' }
+MMCFileTreeNodeTest >> testUnicodeAndSpaceNames [
+
+	| roots leaf |
+	roots := self rootsOf:
+		         { 'dossier é/mon fichier ü.st'. 'dossier é/日本.st' }.
+	self assert: roots size equals: 1.
+	self assert: roots first name equals: 'dossier é'.
+	leaf := roots first fileNodeNamed: 'dossier é/mon fichier ü.st'.
+	self assert: leaf name equals: 'mon fichier ü.st'.
+	self assert: (roots first fileNodeNamed: 'dossier é/日本.st') isNotNil
 ]

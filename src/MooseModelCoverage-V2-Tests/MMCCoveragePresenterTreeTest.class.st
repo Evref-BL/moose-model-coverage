@@ -256,9 +256,9 @@ MMCCoveragePresenterTreeTest >> testClickingTheToggleTogglesTheFilter [
 
 { #category : 'tests' }
 MMCCoveragePresenterTreeTest >> testExistingSubPresentersAreStillInTheLayout [
-	"The text presenter now lives in the Flat page of the notebook of the Source text panel: the notebook is in the layout and its Flat page provides the very same text presenter. The other three presenters are directly in the layout."
+	"The text lives in the reusable code panel, provided by the Flat page of the notebook of the Source text panel: the notebook is in the layout and its Flat page provides the code panel, whose inner text presenter is the text presenter of the window. The tree, the whole-model toggle and the status are sub-presenters of the navigation component; the uncovered list, the details and the summary are directly in the layout."
 
-	| presenter flatPage |
+	| presenter flatPage navigation |
 	presenter := self newPresenter.
 	self assert:
 		(presenter presenters includes: presenter notebookPresenter).
@@ -266,7 +266,20 @@ MMCCoveragePresenterTreeTest >> testExistingSubPresentersAreStillInTheLayout [
 		            each title = 'Flat' ].
 	self
 		assert: flatPage presenterProvider value
+		identicalTo: presenter codePanel.
+	self
+		assert: presenter codePanel textPresenter
 		identicalTo: presenter textPresenter.
+	navigation := presenter navigationPresenter.
+	self
+		assert: navigation class
+		identicalTo: MMCModelNavigationPresenter.
+	self
+		assert: presenter treePresenter
+		identicalTo: navigation treePresenter.
+	self assert: navigation treePresenter isNotNil.
+	self assert: navigation wholeModelTogglePresenter isNotNil.
+	self assert: navigation statusPresenter isNotNil.
 	{
 		presenter uncoveredListPresenter.
 		presenter detailsPresenter.
@@ -822,12 +835,18 @@ MMCCoveragePresenterTreeTest >> testTreeLabelOfNamedMethodAndPackage [
 
 { #category : 'tests' }
 MMCCoveragePresenterTreeTest >> testTreePresenterAndToggleAreSubPresenters [
+	"The tree is a sub-presenter of the navigation component, itself a sub-presenter of the presenter. The toggle belongs to the component and is part of its layout once shown."
 
-	| presenter |
+	| presenter navigation |
 	presenter := self newPresenter.
-	self assert: (presenter presenters includes: presenter treePresenter).
+	navigation := presenter navigationPresenter.
+	self assert: (presenter presenters includes: navigation).
+	self deny: (presenter presenters includes: presenter treePresenter).
 	self assert:
-		(presenter presenters includes: presenter wholeModelTogglePresenter)
+		(navigation presenters includes: presenter treePresenter).
+	navigation showsWholeModelToggle: true.
+	self assert:
+		(navigation presenters includes: presenter wholeModelTogglePresenter)
 ]
 
 { #category : 'tests' }

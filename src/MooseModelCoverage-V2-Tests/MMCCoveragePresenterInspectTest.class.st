@@ -497,6 +497,22 @@ MMCCoveragePresenterInspectTest >> testTextSelectionChangedToNilLeavesIsSynchron
 ]
 
 { #category : 'tests' }
+MMCCoveragePresenterInspectTest >> testTreeContextMenuEnabledStatesFollowTheSelection [
+	"Owner menu: Inspect then Open source file in file manager; Inspect is off without selection and on with one."
+
+	| presenter items |
+	presenter := self newPresenter.
+	items := self menuItemsOf: presenter treeContextMenu.
+	self deny: (self isEnabledItem: items first).
+	self selectName: #beta in: presenter.
+	items := self menuItemsOf: presenter treeContextMenu.
+	self
+		assert: (items collect: [ :each | each name ] as: Array)
+		equals: #( 'Inspect' 'Open source file in file manager' ).
+	self assert: (self isEnabledItem: items first)
+]
+
+{ #category : 'tests' }
 MMCCoveragePresenterInspectTest >> testTreeContextMenuHasOneInspectItemFirst [
 	"Exactly one item named Inspect, and the names of the items are Inspect then Open source file in file manager."
 

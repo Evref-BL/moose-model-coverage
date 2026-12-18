@@ -38,6 +38,24 @@ MMCCoveragePresenterLayersTest >> alphasOf: aPresenter [
 		   each highlightColor alpha ]) asArray
 ]
 
+{ #category : 'tests' }
+MMCCoveragePresenterLayersTest >> assertMethodBOutlinedAndEverythingDimmedIn: aPresenter [
+	"B.java: methodB is (10 to: 40); it is put forward by the outline while every highlight (its own too) is dimmed, none at full alpha."
+
+	| alphas |
+	alphas := self alphasOf: aPresenter.
+	self assert: alphas notEmpty.
+	self assert: (alphas noneSatisfy: [ :each | each = 1.0 ]).
+	self assert: (alphas allSatisfy: [ :each |
+			 (each - aPresenter dimmedAlpha) abs < 0.01 ]).
+	self
+		assert: aPresenter codePanel outlineIntervals
+		equals: #( #( 10 40 ) ).
+	self
+		assert: aPresenter codePanel outlineColor
+		equals: aPresenter palette outlineColor
+]
+
 { #category : 'helpers' }
 MMCCoveragePresenterLayersTest >> clickAt: aGlobalPoint [
 	"Dispatch through the hand a synthetic press and release of the left button at aGlobalPoint, then let Morphic run."
@@ -59,6 +77,22 @@ MMCCoveragePresenterLayersTest >> clickAt: aGlobalPoint [
 			 hand: hand
 			 stamp: Time millisecondClockValue).
 	self waitUpTo: 400 until: [ false ]
+]
+
+{ #category : 'tests - background click' }
+MMCCoveragePresenterLayersTest >> emptyPointOfRuler: aRuler [
+	"A pixel of the flame that is neither on the handle nor on a rectangle."
+
+	| bounds |
+	bounds := aRuler bounds.
+	bounds top truncated + 2 to: bounds bottom truncated - 2 by: 3 do: [
+			:y |
+			bounds left truncated + 1 to: bounds right truncated - 1 do: [ :x |
+					| point |
+					point := x @ y.
+					((aRuler isOverResizeHandle: point) not and: [
+						 (aRuler frameAtPoint: point) isNil ]) ifTrue: [ ^ point ] ] ].
+	^ self fail: 'no empty pixel in the flame'
 ]
 
 { #category : 'helpers' }
@@ -104,11 +138,30 @@ MMCCoveragePresenterLayersTest >> newPresenter [
 	^ presenters add: (MMCCoveragePresenter forModel: model)
 ]
 
+{ #category : 'tests - background click' }
+MMCCoveragePresenterLayersTest >> outlineSegmentCountOf: aPresenter [
+	"Number of outline segments held by the text widget of the code panel."
+
+	^ (aPresenter codePanel textWidget textArea segments select: [ :each |
+		   each isKindOf: RubPlainSegmentMorph ]) size
+]
+
 { #category : 'helpers' }
 MMCCoveragePresenterLayersTest >> rubricSegmentCountOf: aPresenter [
 	"Number of decorations held by the Rubric text area of the flat view."
 
 	^ aPresenter textPresenter adapter widget textArea segments size
+]
+
+{ #category : 'tests - background click' }
+MMCCoveragePresenterLayersTest >> selectMethodBByClickIn: aPresenter ruler: aRuler window: aWindow [
+	"Click the rectangle of methodB in the flame."
+
+	| frame |
+	frame := aRuler frames detect: [ :each |
+		         each entity == (entities at: 'methodB') ].
+	aWindow adapter widget comeToFront.
+	self clickAt: (aRuler boundsOf: frame) center
 ]
 
 { #category : 'helpers' }
@@ -307,6 +360,17 @@ MMCCoveragePresenterLayersTest >> testChangingTheFileWhileOnLayersRebuildsTheGeo
 		equals: 2
 ]
 
+{ #category : 'tests - background click' }
+MMCCoveragePresenterLayersTest >> testClearEntitySelectionWithNothingSelectedDoesNotRaise [
+	"Not opened presenter: no selection, so nothing to do."
+
+	| presenter |
+	presenter := self newPresenter.
+	presenter showFile: (self fileNamed: 'B.java' of: presenter).
+	self shouldnt: [ presenter clearEntitySelection ] raise: Error.
+	self assert: presenter treePresenter selection selectedItem isNil
+]
+
 { #category : 'tests - behaviour' }
 MMCCoveragePresenterLayersTest >> testEmptyFileDoesNotRaise [
 
@@ -341,6 +405,11 @@ MMCCoveragePresenterLayersTest >> testFlatPageProvidesTheSameTextPresenter [
 	self
 		assert:
 		presenter notebookPresenter pages first presenterProvider value
+		identicalTo: presenter codePanel.
+	self
+		assert:
+			presenter notebookPresenter pages first presenterProvider value
+				textPresenter
 		identicalTo: text.
 	self
 		assert:
@@ -475,10 +544,11 @@ MMCCoveragePresenterLayersTest >> testLayerClickedMovesTheEmphasisFromOneEntityT
 		identicalTo: (entities at: 'ClassB')
 ]
 
-{ #category : 'tests - behaviour' }
+{ #category : 'tests' }
 MMCCoveragePresenterLayersTest >> testLayerClickedSelectsTheEntityInTheTreeAndPutsItForward [
+	"Put forward = outlined in the text (10 to: 40), every highlight dimmed."
 
-	| presenter alphas |
+	| presenter |
 	presenter := self newPresenter.
 	presenter showFile: (self fileNamed: 'B.java' of: presenter).
 	presenter selectLayersTab.
@@ -492,9 +562,7 @@ MMCCoveragePresenterLayersTest >> testLayerClickedSelectsTheEntityInTheTreeAndPu
 	self
 		assert: presenter layersPresenter flameRuler emphasizedEntity
 		identicalTo: (entities at: 'methodB').
-	alphas := self alphasOf: presenter.
-	self assert: (alphas includes: 1.0).
-	self assert: (alphas anySatisfy: [ :each | each < 1.0 ])
+	self assertMethodBOutlinedAndEverythingDimmedIn: presenter
 ]
 
 { #category : 'tests - behaviour' }
@@ -582,11 +650,41 @@ MMCCoveragePresenterLayersTest >> testOverridingAColorWithTheLayersShownRebuilds
 		equals: (presenter palette colorForType: 'Method' depth: 0)
 ]
 
-{ #category : 'tests - real window' }
-MMCCoveragePresenterLayersTest >> testRealWindowClickOnARectangleSelectsItsEntityAndPutsItForward [
-	"A click on a frame of the flame ruler selects its entity."
+{ #category : 'tests - background click' }
+MMCCoveragePresenterLayersTest >> testRealWindowBackgroundClickClearsTheSelectionAndTheEmphasis [
+	"After a rectangle click, a click on an empty pixel of the flame clears the tree selection, the emphasis of the flame, the outline, the details text and brings the highlights back to their original alphas."
 
-	| presenter ruler frame alphas |
+	| presenter ruler originalAlphas |
+	presenter := self newPresenter.
+	presenter showFile: (self fileNamed: 'B.java' of: presenter).
+	self withOpenWindowOf: presenter do: [ :window |
+			presenter selectLayersTab.
+			self
+				waitUpTo: 1000
+				until: [ presenter layersPresenter flameRuler geometry notNil ].
+			ruler := presenter layersPresenter flameRuler.
+			originalAlphas := self alphasOf: presenter.
+			self selectMethodBByClickIn: presenter ruler: ruler window: window.
+			self assertMethodBOutlinedAndEverythingDimmedIn: presenter.
+			self assert: presenter detailsPresenter text isEmpty not.
+			self assert: (self outlineSegmentCountOf: presenter) > 0.
+			self clickAt: (self emptyPointOfRuler: ruler).
+			self assert: presenter treePresenter selection selectedItem isNil.
+			self assert: ruler emphasizedEntity isNil.
+			self assert: presenter codePanel outlineIntervals isEmpty.
+			self assert: (self outlineSegmentCountOf: presenter) equals: 0.
+			self assert: presenter detailsPresenter text asString isEmpty.
+			self assert: (self alphasOf: presenter) equals: originalAlphas.
+			self assert: (self alphasOf: presenter) notEmpty.
+			self assert: ((self alphasOf: presenter) noneSatisfy: [ :each |
+					 (each - presenter dimmedAlpha) abs < 0.01 ]) ]
+]
+
+{ #category : 'tests' }
+MMCCoveragePresenterLayersTest >> testRealWindowClickOnARectangleSelectsItsEntityAndPutsItForward [
+	"A click on a frame of the flame ruler selects its entity; it is outlined in the text and every highlight is dimmed."
+
+	| presenter ruler frame |
 	presenter := self newPresenter.
 	presenter showFile: (self fileNamed: 'B.java' of: presenter).
 	self withOpenWindowOf: presenter do: [ :window |
@@ -605,9 +703,7 @@ MMCCoveragePresenterLayersTest >> testRealWindowClickOnARectangleSelectsItsEntit
 			self
 				assert: ruler emphasizedEntity
 				identicalTo: (entities at: 'methodB').
-			alphas := self alphasOf: presenter.
-			self assert: (alphas includes: 1.0).
-			self assert: (alphas anySatisfy: [ :each | each < 1.0 ]) ]
+			self assertMethodBOutlinedAndEverythingDimmedIn: presenter ]
 ]
 
 { #category : 'tests - real window' }
@@ -632,6 +728,30 @@ MMCCoveragePresenterLayersTest >> testRealWindowClickOnTheClassRectangleSelectsT
 			self
 				assert: ruler emphasizedEntity
 				identicalTo: (entities at: 'ClassB') ]
+]
+
+{ #category : 'tests - background click' }
+MMCCoveragePresenterLayersTest >> testRealWindowClickOnTheScrollbarRulerDoesNotClearTheSelection [
+
+	| presenter ruler scrollbar |
+	presenter := self newPresenter.
+	presenter showFile: (self fileNamed: 'B.java' of: presenter).
+	self withOpenWindowOf: presenter do: [ :window |
+			presenter selectLayersTab.
+			self
+				waitUpTo: 1000
+				until: [ presenter layersPresenter flameRuler geometry notNil ].
+			ruler := presenter layersPresenter flameRuler.
+			self selectMethodBByClickIn: presenter ruler: ruler window: window.
+			scrollbar := presenter layersPresenter scrollbarRuler scrollbar.
+			self clickAt: scrollbar bounds center.
+			self
+				assert: presenter treePresenter selection selectedItem
+				identicalTo: (entities at: 'methodB').
+			self
+				assert: ruler emphasizedEntity
+				identicalTo: (entities at: 'methodB').
+			self assertMethodBOutlinedAndEverythingDimmedIn: presenter ]
 ]
 
 { #category : 'tests - real window' }
@@ -713,7 +833,58 @@ MMCCoveragePresenterLayersTest >> testRealWindowOpensOnFlatAndLayersWaitsForItsT
 			self assert: presenter layersPresenter flameRuler geometry notNil ]
 ]
 
-{ #category : 'tests - real window' }
+{ #category : 'tests - background click' }
+MMCCoveragePresenterLayersTest >> testRealWindowRectangleClickAfterTheResetSelectsAgain [
+
+	| presenter ruler |
+	presenter := self newPresenter.
+	presenter showFile: (self fileNamed: 'B.java' of: presenter).
+	self withOpenWindowOf: presenter do: [ :window |
+			presenter selectLayersTab.
+			self
+				waitUpTo: 1000
+				until: [ presenter layersPresenter flameRuler geometry notNil ].
+			ruler := presenter layersPresenter flameRuler.
+			self selectMethodBByClickIn: presenter ruler: ruler window: window.
+			self clickAt: (self emptyPointOfRuler: ruler).
+			self assert: presenter treePresenter selection selectedItem isNil.
+			self selectMethodBByClickIn: presenter ruler: ruler window: window.
+			self
+				assert: presenter treePresenter selection selectedItem
+				identicalTo: (entities at: 'methodB').
+			self
+				assert: ruler emphasizedEntity
+				identicalTo: (entities at: 'methodB').
+			self assertMethodBOutlinedAndEverythingDimmedIn: presenter ]
+]
+
+{ #category : 'tests - background click' }
+MMCCoveragePresenterLayersTest >> testRealWindowSecondBackgroundClickIsANoOp [
+
+	| presenter ruler selectionChanges alphas |
+	presenter := self newPresenter.
+	presenter showFile: (self fileNamed: 'B.java' of: presenter).
+	self withOpenWindowOf: presenter do: [ :window |
+			presenter selectLayersTab.
+			self
+				waitUpTo: 1000
+				until: [ presenter layersPresenter flameRuler geometry notNil ].
+			ruler := presenter layersPresenter flameRuler.
+			self selectMethodBByClickIn: presenter ruler: ruler window: window.
+			self clickAt: (self emptyPointOfRuler: ruler).
+			selectionChanges := 0.
+			presenter treePresenter whenSelectionChangedDo: [
+				selectionChanges := selectionChanges + 1 ].
+			alphas := self alphasOf: presenter.
+			self clickAt: (self emptyPointOfRuler: ruler).
+			self assert: selectionChanges equals: 0.
+			self assert: (self alphasOf: presenter) equals: alphas.
+			self assert: presenter treePresenter selection selectedItem isNil.
+			self assert: ruler emphasizedEntity isNil.
+			self assert: (self outlineSegmentCountOf: presenter) equals: 0 ]
+]
+
+{ #category : 'tests' }
 MMCCoveragePresenterLayersTest >> testRealWindowSelectionOnLayersIsKeptWhenBackOnFlat [
 
 	| presenter alphasOnLayers |
@@ -726,10 +897,12 @@ MMCCoveragePresenterLayersTest >> testRealWindowSelectionOnLayersIsKeptWhenBackO
 			presenter selectFlatTab.
 			self waitUpTo: 300 until: [ false ].
 			self assert: (self alphasOf: presenter) equals: alphasOnLayers.
-			self assert: (alphasOnLayers anySatisfy: [ :each | each < 1.0 ]).
+			self assertMethodBOutlinedAndEverythingDimmedIn: presenter.
+			"The Rubric text area holds one decoration per highlight PLUS one per outline morph (the outline is a RubPlainSegmentMorph added to the same segments): one outline interval here, so decorators + 1."
 			self
 				assert: (self rubricSegmentCountOf: presenter)
-				equals: presenter decorators size ]
+				equals:
+				presenter decorators size + presenter codePanel outlineMorphs size ]
 ]
 
 { #category : 'tests - real window' }
@@ -966,16 +1139,19 @@ MMCCoveragePresenterLayersTest >> testTheLayersKeyIsNotCurrentBeforeTheFirstBuil
 { #category : 'tests - tabs' }
 MMCCoveragePresenterLayersTest >> testTheTextPresenterIsTheSameAfterTheTabChanges [
 
-	| presenter text |
+	| presenter text panel |
 	presenter := self newPresenter.
 	text := presenter textPresenter.
+	panel := presenter codePanel.
 	presenter selectLayersTab.
 	presenter selectFlatTab.
 	self assert: presenter textPresenter identicalTo: text.
+	self assert: presenter codePanel identicalTo: panel.
 	self
 		assert:
 		presenter notebookPresenter pages first presenterProvider value
-		identicalTo: text
+		identicalTo: panel.
+	self assert: panel textPresenter identicalTo: text
 ]
 
 { #category : 'tests - behaviour' }

@@ -602,37 +602,37 @@ MMCCoveragePresenterColorsTest >> testDefaultSchemeIsTheOneOfTheModelInTheRegist
 	self assert: presenter colorScheme isEmpty
 ]
 
-{ #category : 'tests - emphasis and survival' }
-MMCCoveragePresenterColorsTest >> testEmphasisAlphaIsKeptOnTheOtherEntitiesAfterAnOverride [
+{ #category : 'tests' }
+MMCCoveragePresenterColorsTest >> testEmphasisDimsEveryEntityAfterAnOverrideAndOutlinesTheSelectedOne [
+	"B.java: ClassB (1-9), methodB (10-40), ClassB (41-90), uncovered (91-120). After a color override, with methodB selected every highlight (methodB's own too) is dimmed to dimmedAlpha and methodB is outlined (10 to: 40) in the theme outline color (the override does not touch it)."
 
-	| presenter dimmed full |
+	| presenter checked |
 	self buildTwoFileFixture.
 	presenter := self newPresenter.
 	presenter showFile: (self fileNamed: 'B.java' of: presenter).
 	presenter treeFilter: #all.
 	presenter selectEntityInTree: (entities at: 'methodB').
 	presenter colorScheme overrideAt: 'Class' put: Color red.
-	dimmed := 0.
-	full := 0.
-	presenter plan segments
-		with: presenter decorators asArray
-		do: [ :segment :decorator |
-				(segment isUncovered not and: [
-					 segment region entity == (entities at: 'methodB') ])
-					ifTrue: [
-							full := full + 1.
-							self assert: decorator highlightColor alpha equals: 1 ]
-					ifFalse: [
-							dimmed := dimmed + 1.
-							self assert:
-								(decorator highlightColor alpha - presenter dimmedAlpha) abs
-								< 0.01 ] ].
-	self assert: full equals: 1.
-	self assert: dimmed > 0
+	checked := 0.
+	presenter decorators do: [ :decorator |
+			checked := checked + 1.
+			self
+				assert:
+				(decorator highlightColor alpha - presenter dimmedAlpha) abs
+				< 0.01
+				description: 'every highlight must be dimmed' ].
+	self assert: checked equals: 4.
+	self
+		assert: presenter codePanel outlineIntervals
+		equals: #( #( 10 40 ) ).
+	self
+		assert: presenter codePanel outlineColor
+		equals: presenter palette outlineColor
 ]
 
-{ #category : 'tests - emphasis and survival' }
+{ #category : 'tests' }
 MMCCoveragePresenterColorsTest >> testEmphasisKeepsTheNewColorOfTheSelectedEntity [
+	"After an override of Method with methodB selected: the fill of methodB is the color the palette gives to the overridden type (the reference palette with the same scheme) at the dimmed alpha, not at its own alpha; the outline stays the theme outline color."
 
 	| presenter reference selectedColors |
 	self buildTwoFileFixture.
@@ -647,7 +647,11 @@ MMCCoveragePresenterColorsTest >> testEmphasisKeepsTheNewColorOfTheSelectedEntit
 	self assert: selectedColors size equals: 1.
 	self
 		assert: selectedColors first
-		equals: (reference colorForType: 'Method' depth: 1)
+		equals: ((reference colorForType: 'Method' depth: 1) alpha:
+				 presenter dimmedAlpha).
+	self
+		assert: presenter codePanel outlineColor
+		equals: reference outlineColor
 ]
 
 { #category : 'tests - scheme' }

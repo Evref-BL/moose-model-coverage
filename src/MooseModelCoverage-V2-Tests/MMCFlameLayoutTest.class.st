@@ -947,7 +947,15 @@ MMCFlameLayoutTest >> testRegionsTouchingOnALineShareTheColumnAndTheLastOneIsOnT
 		assert: ((layout framesAtLine: 3) collect: [ :each | each entity ])
 		equals: #( #ClassA #m1 #m2 ).
 	self assert: (layout frameAt: 3 column: 2) entity equals: #m2.
-	self assert: (layout deepestFrameAtLine: 3) entity equals: #m2
+	self assert: (layout deepestFrameAtLine: 3) entity equals: #m2.
+	"The touching frames are also drawn side by side (sub-slots, see MMCFlameSubSlotTest); the enclosing class keeps the whole column."
+	self assert: (self frameOf: #m1 in: layout) subSlot equals: 0.
+	self assert: (self frameOf: #m1 in: layout) subSlotCount equals: 2.
+	self assert: (self frameOf: #m2 in: layout) subSlot equals: 1.
+	self assert: (self frameOf: #m2 in: layout) subSlotCount equals: 2.
+	self
+		assert: (self frameOf: #ClassA in: layout) subSlotCount
+		equals: 1
 ]
 
 { #category : 'tests - width' }

@@ -23,6 +23,15 @@ MMCColorPalette class >> forTypeNames: aCollection theme: aSymbol [
 ]
 
 { #category : 'instance creation' }
+MMCColorPalette class >> outlineColorForTheme: aTheme [
+	"Answer the color of the outline of the selected entity in the text (a 2 px border, transparent inside) for aTheme (#dark, else light). The highlights are translucent (the selected entity too: its fill is no longer a cue), so the outline must contrast with the BACKGROUND of the theme and still show over the coverage and comparison fills: light, a near-black with a blue tint; dark, a near-white with a warm tint (not pure black or white, which would blend with the text). No color scheme override: the schemes only choose the colors of the types."
+
+	^ aTheme == #dark
+		  ifTrue: [ Color r: 1 g: 0.97 b: 0.8 ]
+		  ifFalse: [ Color r: 0.04 g: 0.04 b: 0.15 ]
+]
+
+{ #category : 'instance creation' }
 MMCColorPalette class >> themeForBackground: aColor [
 	"Answer #dark for a dark background color, #light otherwise."
 
@@ -193,6 +202,13 @@ MMCColorPalette >> hueOfIndex: anIndex [
 
 	typeNames size = 1 ifTrue: [ ^ 40 ].
 	^ 40 + (anIndex - 1 * 280 / (typeNames size - 1))
+]
+
+{ #category : 'accessing' }
+MMCColorPalette >> outlineColor [
+	"Answer the color of the outline of the selected entity in the text for the theme of the palette (see MMCColorPalette class>>outlineColorForTheme:)."
+
+	^ self class outlineColorForTheme: theme
 ]
 
 { #category : 'private' }
