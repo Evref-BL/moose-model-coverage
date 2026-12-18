@@ -128,9 +128,10 @@ MMCCodePanelPresenter >> addHighlightFrom: aFirstIndex endIndex: anEndIndex colo
 
 { #category : 'highlights' }
 MMCCodePanelPresenter >> applyHighlights [
-	"Put the highlights on the text widget, then the outline again (removing the decorations of the widget removes every Rubric segment, the outline ones too). Without a widget nothing is done: they are put when the widget is built (a deferred action would pile up on each refresh)."
+	"Put the highlights on the text widget, then the outline again. Idempotent: every decoration already on the widget (the highlights applied before, wherever they come from, and the outline morphs) is removed first, so the segments of the widget are exactly the highlights plus the outline morphs. Without a widget nothing is done: they are put when the widget is built (a deferred action would pile up on each refresh)."
 
 	textPresenter hasAdapter ifFalse: [ ^ self ].
+	self removeHighlightsFromWidget.
 	decorators do: [ :each |
 		textPresenter addTextSegmentDecoration: each ].
 	self applyOutline
@@ -505,7 +506,6 @@ MMCCodePanelPresenter >> showsLineNumbers [
 
 { #category : 'events' }
 MMCCodePanelPresenter >> subscribe: aBlock toCursorOf: aWidget [
-
 	| textArea |
 	textArea := aWidget textArea.
 	textArea announcer unsubscribe: aBlock.
@@ -517,8 +517,6 @@ MMCCodePanelPresenter >> subscribe: aBlock toCursorOf: aWidget [
 
 { #category : 'text' }
 MMCCodePanelPresenter >> text: aString [
-	"Show aString. The decorations of the widget are removed BEFORE the text changes (quadratic and very slow otherwise); the highlights are kept: the owner replaces them (#highlightSpecs:, #clearHighlights) and calls #applyHighlights. The selection is not touched: see #selectionInterval: (1 to: 0) to put the caret at the start. The outline (see #outlineIntervals:color:) vanishes with the old text: it is drawn again on the new one."
-
 	self removeHighlightsFromWidget.
 	textPresenter text: aString.
 	self applyOutline

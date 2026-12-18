@@ -164,6 +164,31 @@ MMCCodePanelOutlineTest >> tearDown [
 ]
 
 { #category : 'tests' }
+MMCCodePanelOutlineTest >> testApplyHighlightsRemovesAnUntrackedSegmentAndRedrawsTheOutlineOnce [
+	"Regression: an untracked segment (see MMCCodePanelPresenterTest>>testApplyHighlightsRemovesAnUntrackedSegment) is removed by #applyHighlights; the outline morphs are not duplicated: they are redrawn exactly once per interval (merged intervals), still in front of the highlights, also after two more applications. Segments = decorators + outline morphs."
+
+	| widget |
+	widget := self openBuiltMorphWith: 20.
+	panel addHighlightFrom: 20 endIndex: 30 color: Color blue.
+	panel addHighlightFrom: 40 endIndex: 45 color: Color yellow.
+	panel applyHighlights.
+	panel outlineIntervals: #( #( 1 8 ) #( 100 110 ) ) color: Color red.
+	widget addSegment: (RubUnderlinedSegmentMorph from: 60 to: 70).
+	self assert: self segmentCount equals: 5.
+	panel applyHighlights.
+	self assert: panel outlineMorphs size equals: 2.
+	self assert: self outlineSegmentsOnTheWidget size equals: 2.
+	self
+		assert: self segmentCount
+		equals: panel decorators size + panel outlineMorphs size.
+	self assertOutlineMorphsAreInFront.
+	2 timesRepeat: [ panel applyHighlights ].
+	self assert: self outlineSegmentsOnTheWidget size equals: 2.
+	self assert: self segmentCount equals: 4.
+	self assertOutlineMorphsAreInFront
+]
+
+{ #category : 'tests' }
 MMCCodePanelOutlineTest >> testBorderPixelsAreTheOutlineColorOverOpaqueFills [
 	"Opaque fills (alpha 1) under a multi-line outline of the characters 20 to 70 (line 2 from its 3rd letter to the first letter of line 5; the polygon is stepped). The 2 px border is drawn over the fills: top edge (2 rows), left edge of the last line (2 columns), right edge of the middle lines, bottom edge. The left edge of the first line lies on a fractional x (about 11.5), antialiased: only its red component is checked."
 

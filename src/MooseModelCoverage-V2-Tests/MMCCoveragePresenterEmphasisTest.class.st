@@ -62,6 +62,28 @@ MMCCoveragePresenterEmphasisTest >> assertAlphas: expectedNames allDimmedOutlini
 		equals: aPresenter palette outlineColor
 ]
 
+{ #category : 'helpers - segments' }
+MMCCoveragePresenterEmphasisTest >> assertSegmentsAreDecoratorsPlusOutlineOf: aPresenter [
+	"The segments of the widget are exactly the decorators of the presenter (same intervals, nothing stale nor untracked) plus the outline morphs of the code panel, which are the only RubPlainSegmentMorph."
+
+	| highlights |
+	self
+		assert: (self segmentsOfTheWidgetOf: aPresenter) size
+		equals:
+		aPresenter decorators size + aPresenter codePanel outlineMorphs size.
+	self
+		assert: (self outlineSegmentsOnTheWidgetOf: aPresenter) size
+		equals: aPresenter codePanel outlineMorphs size.
+	highlights := (self segmentsOfTheWidgetOf: aPresenter) select: [
+		              :each | each isKindOf: RubUnderlinedSegmentMorph ].
+	self
+		assert:
+			(highlights collect: [ :each | each firstIndex -> each lastIndex ])
+				asBag
+		equals: (aPresenter decorators collect: [ :each |
+				 each interval first -> each interval last ]) asBag
+]
+
 { #category : 'helpers' }
 MMCCoveragePresenterEmphasisTest >> betaPresenter [
 	"Presenter showing Beta.java (segments uncovered, Beta, used, uncovered)."
@@ -122,6 +144,13 @@ MMCCoveragePresenterEmphasisTest >> sameDecorators: aCollection as: anotherColle
 			  (aCollection at: each) == (anotherCollection at: each) ] ]
 ]
 
+{ #category : 'helpers - segments' }
+MMCCoveragePresenterEmphasisTest >> segmentsOfTheWidgetOf: aPresenter [
+	"Every Rubric segment (highlight or outline) held by the text area of aPresenter."
+
+	^ aPresenter codePanel textWidget textArea segments
+]
+
 { #category : 'helpers' }
 MMCCoveragePresenterEmphasisTest >> select: aString in: aPresenter [
 	"Select the entity named aString in the Model tree, as a click on it."
@@ -177,6 +206,24 @@ MMCCoveragePresenterEmphasisTest >> testAllSegmentsOfTheSelectedEntityAreDimmedL
 		assertAlphas: #( 'Alpha' 'next' 'Alpha' )
 		allDimmedOutlining: #( #( 50 100 ) )
 		in: presenter
+]
+
+{ #category : 'tests - segments after a file switch' }
+MMCCoveragePresenterEmphasisTest >> testAlternatingBetweenTwoFilesThreeTimesKeepsOneSegmentPerDecorator [
+	"Real window: showFile: Beta, Alpha, three times, with next selected in Alpha each time (decorators 4 then 3)."
+
+	| presenter |
+	presenter := self alphaPresenter.
+	self withOpenWindowOf: presenter do: [ :window |
+			1 to: 3 do: [ :round |
+					self select: 'next' in: presenter.
+					self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+					presenter showFile: (self fileNamed: 'Beta.java' of: presenter).
+					self assert: presenter decorators size equals: 4.
+					self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+					presenter showFile: (self fileNamed: 'Alpha.java' of: presenter).
+					self assert: presenter decorators size equals: 3.
+					self assertSegmentsAreDecoratorsPlusOutlineOf: presenter ] ]
 ]
 
 { #category : 'tests - file change' }
@@ -292,6 +339,23 @@ MMCCoveragePresenterEmphasisTest >> testClickInTheTextOnUncoveredCodeRestoresEve
 	self assertAllOpaqueIn: presenter
 ]
 
+{ #category : 'tests - segments after a file switch' }
+MMCCoveragePresenterEmphasisTest >> testColorSchemeChangeWithAnEntitySelectedKeepsOneSegmentPerDecorator [
+	"Real window: an override of the color of Method with next selected (outlined) rebuilds the palette and the highlights; no stale segment, also after a file switch."
+
+	| presenter |
+	presenter := self alphaPresenter.
+	self withOpenWindowOf: presenter do: [ :window |
+			self select: 'next' in: presenter.
+			presenter colorScheme overrideAt: 'Method' put: Color red.
+			self assert: presenter codePanel outlineMorphs size equals: 1.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+			presenter showFile: (self fileNamed: 'Beta.java' of: presenter).
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+			presenter colorScheme overrideAt: 'Method' put: Color green.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter ]
+]
+
 { #category : 'tests' }
 MMCCoveragePresenterEmphasisTest >> testDimmedAlphaIsAQuarter [
 
@@ -361,6 +425,33 @@ MMCCoveragePresenterEmphasisTest >> testNavigatingThroughTheFilesNeverLeavesStal
 	presenter previousFile.
 	self assert: presenter treePresenter selection selectedItem isNil.
 	self assertAllOpaqueIn: presenter
+]
+
+{ #category : 'tests - segments after a file switch' }
+MMCCoveragePresenterEmphasisTest >> testNextAndPreviousFileKeepOneSegmentPerDecoratorWithAnEntitySelected [
+	"Real window: the methods nextFile and previousFile and their two buttons, with next selected in Alpha.java then used selected in Beta.java."
+
+	| presenter |
+	presenter := self alphaPresenter.
+	self withOpenWindowOf: presenter do: [ :window |
+			self select: 'next' in: presenter.
+			presenter nextFile.
+			self assert: presenter currentFile basename equals: 'Beta.java'.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+			self select: 'used' in: presenter.
+			self assert: presenter codePanel outlineMorphs size equals: 1.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+			presenter previousFile.
+			self assert: presenter currentFile basename equals: 'Alpha.java'.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+			self select: 'next' in: presenter.
+			presenter nextFileButton click.
+			self assert: presenter currentFile basename equals: 'Beta.java'.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+			self select: 'used' in: presenter.
+			presenter previousFileButton click.
+			self assert: presenter currentFile basename equals: 'Alpha.java'.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter ]
 ]
 
 { #category : 'tests' }
@@ -536,6 +627,24 @@ MMCCoveragePresenterEmphasisTest >> testRealWindowOutlineMorphsFollowTheSelectio
 		window ifNotNil: [ window close ] ]
 ]
 
+{ #category : 'tests - segments after a file switch' }
+MMCCoveragePresenterEmphasisTest >> testReentrantRebuildDuringTheSwitchLeavesTheFinalStateOfTheNewFile [
+	"Probe, the number of refreshHighlights runs is not asserted: whatever the events fired in the middle of showFile: (the re-entrant rebuild with the plan of the old file), the final state is the one of the new file: one decorator per segment of its plan, each put once on the widget, and one outline morph per interval of the outline."
+
+	| presenter |
+	presenter := self alphaPresenter.
+	self withOpenWindowOf: presenter do: [ :window |
+			self select: 'next' in: presenter.
+			presenter showFile: (self fileNamed: 'Beta.java' of: presenter).
+			self
+				assert: presenter decorators size
+				equals: presenter plan segments size.
+			self
+				assert: presenter codePanel outlineMorphs size
+				equals: presenter codePanel outlineIntervals size.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter ]
+]
+
 { #category : 'tests - cost' }
 MMCCoveragePresenterEmphasisTest >> testRefreshEmphasisAfterASilentSelectionChangeAppliesIt [
 	"When the selected entity differs from the applied one, refreshEmphasis re-applies the colors (the synchronisation selects without echo)."
@@ -616,6 +725,27 @@ MMCCoveragePresenterEmphasisTest >> testReloadingTheCurrentFileKeepsTheEmphasis 
 		assertAlphas: #( #uncovered 'Beta' 'used' #uncovered )
 		allDimmedOutlining: #( #( 66 108 ) )
 		in: presenter
+]
+
+{ #category : 'tests - segments after a file switch' }
+MMCCoveragePresenterEmphasisTest >> testReloadingTheSameFileWithAnEntitySelectedKeepsOneSegmentPerDecorator [
+	"Real window: updateFileCoverage: with the very coverage of the file (and loadFile:) rebuilds everything. Real behaviour (probed): refreshTree clears the tree selection, so the outline is gone (0 morph) and the 3 decorators of Alpha.java are the 3 segments; selecting next again outlines it (1 morph, 4 segments). No segment is stale at any step."
+
+	| presenter |
+	presenter := self alphaPresenter.
+	self withOpenWindowOf: presenter do: [ :window |
+			self select: 'next' in: presenter.
+			2 timesRepeat: [
+					presenter updateFileCoverage: presenter fileCoverage.
+					self assert: presenter decorators size equals: 3.
+					self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+					self assert: presenter codePanel outlineMorphs isEmpty.
+					self select: 'next' in: presenter.
+					self assert: presenter codePanel outlineMorphs size equals: 1.
+					self assertSegmentsAreDecoratorsPlusOutlineOf: presenter ].
+			presenter loadFile: presenter currentFile.
+			self assert: presenter decorators size equals: 3.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter ]
 ]
 
 { #category : 'tests' }
@@ -704,6 +834,30 @@ MMCCoveragePresenterEmphasisTest >> testSelectingAnEntityOfAnotherFileSwitchesTh
 		in: presenter
 ]
 
+{ #category : 'tests - segments after a file switch' }
+MMCCoveragePresenterEmphasisTest >> testSelectingAndUnselectingTwentyTimesKeepsOneSegmentPerDecoratorInEachFile [
+	"Real window: 20 select / unselect in Alpha.java (next, 1 outline morph) then in Beta.java (used, 1 outline morph)."
+
+	| presenter |
+	presenter := self alphaPresenter.
+	self withOpenWindowOf: presenter do: [ :window |
+			1 to: 20 do: [ :index |
+					self select: 'next' in: presenter.
+					self assert: presenter codePanel outlineMorphs size equals: 1.
+					self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+					presenter treePresenter unselectAll.
+					self assert: presenter codePanel outlineMorphs isEmpty.
+					self assertSegmentsAreDecoratorsPlusOutlineOf: presenter ].
+			presenter showFile: (self fileNamed: 'Beta.java' of: presenter).
+			1 to: 20 do: [ :index |
+					self select: 'used' in: presenter.
+					self assert: presenter codePanel outlineMorphs size equals: 1.
+					self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+					presenter treePresenter unselectAll.
+					self assert: presenter codePanel outlineMorphs isEmpty.
+					self assertSegmentsAreDecoratorsPlusOutlineOf: presenter ] ]
+]
+
 { #category : 'tests' }
 MMCCoveragePresenterEmphasisTest >> testSelectingAnotherEntityMovesTheEmphasis [
 
@@ -771,6 +925,48 @@ MMCCoveragePresenterEmphasisTest >> testSwitchingFileClearsTheOutlineOfAnEntityW
 	self
 		assert: presenter codePanel outlineIntervals
 		equals: #( #( 42 65 ) )
+]
+
+{ #category : 'tests - segments after a file switch' }
+MMCCoveragePresenterEmphasisTest >> testSwitchingFileThenOpeningTheLayersTabIsConsistent [
+	"Real window: next selected in Alpha.java, switch to Beta.java (the Layers tab is not shown, nothing is computed there), then select the Layers tab: the code panel is still consistent, and after the tab refresh too; then back to the flat tab and to Alpha.java."
+
+	| presenter |
+	presenter := self alphaPresenter.
+	self withOpenWindowOf: presenter do: [ :window |
+			self select: 'next' in: presenter.
+			presenter showFile: (self fileNamed: 'Beta.java' of: presenter).
+			presenter selectLayersTab.
+			self assert: presenter isLayersTabSelected.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+			presenter showFile: (self fileNamed: 'Alpha.java' of: presenter).
+			self select: 'next' in: presenter.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+			presenter selectFlatTab.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter ]
+]
+
+{ #category : 'tests - segments after a file switch' }
+MMCCoveragePresenterEmphasisTest >> testSwitchingFileWithAnEntitySelectedLeavesNoStaleSegment [
+	"Regression (real window): Alpha.java has 3 decorators; with next selected the widget holds them plus 1 outline morph. Showing Beta.java (4 decorators) used to leave 5 segments: the text change fires selection events, the re-entrant refresh added segments of the OLD plan which nobody tracked. next is not visible in Beta.java, so the selection is cleared (no outline): 4 segments for 4 decorators. Back to Alpha.java: 3 for 3."
+
+	| presenter |
+	presenter := self alphaPresenter.
+	self withOpenWindowOf: presenter do: [ :window |
+			self assert: presenter decorators size equals: 3.
+			self select: 'next' in: presenter.
+			self assert: presenter decorators size equals: 3.
+			self assert: presenter codePanel outlineMorphs size equals: 1.
+			self assert: (self segmentsOfTheWidgetOf: presenter) size equals: 4.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+			presenter showFile: (self fileNamed: 'Beta.java' of: presenter).
+			self assert: presenter decorators size equals: 4.
+			self assert: presenter codePanel outlineMorphs isEmpty.
+			self assert: (self segmentsOfTheWidgetOf: presenter) size equals: 4.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+			presenter showFile: (self fileNamed: 'Alpha.java' of: presenter).
+			self assert: (self segmentsOfTheWidgetOf: presenter) size equals: 3.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter ]
 ]
 
 { #category : 'tests - deselection' }
@@ -852,4 +1048,37 @@ MMCCoveragePresenterEmphasisTest >> testUnselectingTwiceKeepsEveryAlphaAtOne [
 	presenter treePresenter unselectAll.
 	presenter treePresenter unselectAll.
 	self assertAllOpaqueIn: presenter
+]
+
+{ #category : 'tests - segments after a file switch' }
+MMCCoveragePresenterEmphasisTest >> testZoomThenFileSwitchWithAnEntitySelectedKeepsOneSegmentPerDecorator [
+	"Real window: zoom 150 with next selected, then a file switch and back."
+
+	| presenter |
+	presenter := self alphaPresenter.
+	self withOpenWindowOf: presenter do: [ :window |
+			self select: 'next' in: presenter.
+			presenter codePanel zoomPercent: 150.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+			presenter showFile: (self fileNamed: 'Beta.java' of: presenter).
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+			self select: 'used' in: presenter.
+			presenter showFile: (self fileNamed: 'Alpha.java' of: presenter).
+			self assert: presenter codePanel zoomPercent equals: 150.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter ]
+]
+
+{ #category : 'helpers - segments' }
+MMCCoveragePresenterEmphasisTest >> withOpenWindowOf: aPresenter do: aBlock [
+	"Open aPresenter in a real window, evaluate aBlock with the window and always close it, through this own reference only. The number of SpWindow is checked to be back to what it was."
+
+	| window windowsBefore |
+	World ifNil: [ self skip: 'UI test: needs a World' ].
+	windowsBefore := World submorphs count: [ :each |
+		                 each isKindOf: SpWindow ].
+	window := aPresenter open.
+	[ aBlock value: window ] ensure: [ window ifNotNil: [ window close ] ].
+	self
+		assert: (World submorphs count: [ :each | each isKindOf: SpWindow ])
+		equals: windowsBefore
 ]

@@ -162,6 +162,37 @@ MMCCodePanelPresenterTest >> testApplyDecoratorsWithoutWidgetIsANoOp [
 ]
 
 { #category : 'tests' }
+MMCCodePanelPresenterTest >> testApplyHighlightsIsIdempotent [
+	"Applying the highlights again and again never accumulates segments: the widget holds exactly the decorators."
+
+	self openBuiltMorphWith: 20.
+	panel addHighlightFrom: 20 endIndex: 30 color: Color blue.
+	panel addHighlightFrom: 40 endIndex: 45 color: Color yellow.
+	3 timesRepeat: [ panel applyHighlights ].
+	self assert: panel decorators size equals: 2.
+	self assert: self segmentCount equals: 2
+]
+
+{ #category : 'tests' }
+MMCCodePanelPresenterTest >> testApplyHighlightsRemovesAnUntrackedSegment [
+	"Regression: a segment added directly to the widget (what a re-entrant rebuild, fired by the selection events of #text:, used to leave behind with the highlights of the old plan) is not known by the panel. The next #applyHighlights removes it: the segments are the decorators again. Before the fix #applyHighlights did not remove the highlights of the widget first, so the extra segment stayed (3 segments for 2 decorators)."
+
+	| widget extra |
+	widget := self openBuiltMorphWith: 20.
+	panel addHighlightFrom: 20 endIndex: 30 color: Color blue.
+	panel addHighlightFrom: 40 endIndex: 45 color: Color yellow.
+	panel applyHighlights.
+	extra := RubUnderlinedSegmentMorph from: 60 to: 70.
+	widget addSegment: extra.
+	self assert: self segmentCount equals: 3.
+	self assert: (widget textArea segments includes: extra).
+	panel applyHighlights.
+	self assert: self segmentCount equals: panel decorators size.
+	self deny: (widget textArea segments includes: extra).
+	self deny: (widget textArea submorphs includes: extra)
+]
+
+{ #category : 'tests' }
 MMCCodePanelPresenterTest >> testApplyHighlightsReplacesNothingBeforeItIsCalled [
 	"#highlightSpecs: only changes the collection; the widget is updated by #applyHighlights (after the decorations are removed by #refreshHighlights)."
 

@@ -45,6 +45,19 @@ MMCComparisonPresenterOutlineTest >> assertOutlineIsInFrontAndDrawnOf: aPresente
 						, actual printString ] ]
 ]
 
+{ #category : 'tests' }
+MMCComparisonPresenterOutlineTest >> assertSegmentsAreDecoratorsPlusOutlineOf: aPresenter [
+	"Guard (the comparison never had the stale segment bug): the Rubric segments of the widget are the decorators plus the outline morphs, which are the only RubPlainSegmentMorph."
+
+	self
+		assert: aPresenter codePanel textWidget textArea segments size
+		equals: aPresenter codePanel decorators size
+			+ aPresenter codePanel outlineMorphs size.
+	self
+		assert: (self outlineSegmentsOnTheWidgetOf: aPresenter) size
+		equals: aPresenter codePanel outlineMorphs size
+]
+
 { #category : 'helpers' }
 MMCComparisonPresenterOutlineTest >> attributeOfB: aPresenter [
 
@@ -285,6 +298,42 @@ MMCComparisonPresenterOutlineTest >> testRealWindowOutlineMorphsFollowTheSelecti
 						equals: 1 ].
 			presenter entitySelected: nil side: #A.
 			self assert: (self outlineSegmentsOnTheWidgetOf: presenter) isEmpty ]
+]
+
+{ #category : 'tests' }
+MMCComparisonPresenterOutlineTest >> testRealWindowSegmentsStayDecoratorsPlusOutlineMorphsAlongSwitchesZoomAndRefreshes [
+	"Real window, guard: with an entity selected, six file switches (f2, f3, f1, f2, f1, f2 : the entity of side A, when the file has one, is selected again after each switch), then zoom 150, refreshHighlights and themeChanged: at each step segments = decorators + outline morphs."
+
+	| presenter |
+	presenter := self f2Presenter.
+	self withOpenWindowOf: presenter do: [ :window |
+			presenter
+				entitySelected: (self methodOf: #A in: presenter)
+				side: #A.
+			self assert: presenter codePanel outlineMorphs size equals: 1.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+			#( 'f3.txt' 'f1.txt' 'f2.txt' 'f1.txt' 'f2.txt' 'f3.txt' ) do: [
+					:name |
+					presenter fileSelectionChangedTo:
+						(self rowNamed: name in: presenter).
+					self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+					(self rootsOfSide: #A in: presenter)
+						detect: [ :each | each isKindOf: FamixJavaMethod ]
+						ifFound: [ :method |
+								presenter entitySelected: method side: #A.
+								self assertSegmentsAreDecoratorsPlusOutlineOf: presenter ] ].
+			presenter fileSelectionChangedTo:
+				(self rowNamed: 'f2.txt' in: presenter).
+			presenter
+				entitySelected: (self methodOf: #A in: presenter)
+				side: #A.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+			self zoomOf: presenter to: 150.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+			presenter refreshHighlights.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter.
+			presenter themeChanged.
+			self assertSegmentsAreDecoratorsPlusOutlineOf: presenter ]
 ]
 
 { #category : 'tests' }
